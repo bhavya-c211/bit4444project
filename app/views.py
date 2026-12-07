@@ -326,7 +326,8 @@ def _order_or_404(order_id):
             if order is not None:
                 cursor.execute(
                     """
-                    SELECT id, width, height, unit, material, quantity, design_notes
+                    SELECT id, width, height, unit, material, quantity,
+                           design_notes, production_status
                     FROM banner_items
                     WHERE order_id = %s
                     ORDER BY id
@@ -573,6 +574,41 @@ def order_new():
 def order_detail(order_id):
     order = _order_or_404(order_id)
     return render_template("orders/detail.html", order=order)
+
+
+@app.route("/orders/<int:order_id>/confirm", methods=["POST"])
+def order_confirm(order_id):
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT status FROM orders WHERE id = %s FOR UPDATE",
+                (order_id,),
+            )
+            order = cursor.fetchone()
+            if order is None:
+                abort(404)
+            if order["status"] != "Draft":
+                abort(403)
+
+            cursor.execute(
+                "UPDATE orders SET status = 'Confirmed' WHERE id = %s",
+                (order_id,),
+            )
+            cursor.execute(
+                """
+                UPDATE banner_items
+                SET production_status = 'Queued'
+                WHERE order_id = %s
+                """,
+                (order_id,),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+
+    flash("Order confirmed.", "success")
+    return redirect(url_for("order_detail", order_id=order_id))
 
 
 @app.route("/orders/<int:order_id>/edit", methods=["GET", "POST"])

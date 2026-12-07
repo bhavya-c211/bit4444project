@@ -12,6 +12,12 @@ ORDER_COLUMNS = {
     "delivery_address": "TEXT NULL",
     "notes": "TEXT NULL",
 }
+BANNER_ITEM_COLUMNS = {
+    "production_status": (
+        "ENUM('Queued', 'In Production', 'Ready for Pickup/Delivery', "
+        "'Completed', 'Cancelled') NULL DEFAULT NULL"
+    ),
+}
 
 
 def initialize_schema():
@@ -48,6 +54,35 @@ def initialize_schema():
                 )
                 cursor.execute(
                     "ALTER TABLE orders MODIFY due_date DATE NOT NULL"
+                )
+
+                cursor.execute(
+                    """
+                    SELECT COLUMN_NAME
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'banner_items'
+                    """
+                )
+                existing_item_columns = {
+                    row["COLUMN_NAME"] for row in cursor.fetchall()
+                }
+                for column_name, definition in BANNER_ITEM_COLUMNS.items():
+                    if column_name not in existing_item_columns:
+                        cursor.execute(
+                            f"ALTER TABLE banner_items ADD COLUMN "
+                            f"`{column_name}` {definition}"
+                        )
+
+                cursor.execute(
+                    """
+                    UPDATE banner_items AS item
+                    JOIN orders AS order_record
+                      ON order_record.id = item.order_id
+                    SET item.production_status = 'Queued'
+                    WHERE order_record.status = 'Confirmed'
+                      AND item.production_status IS NULL
+                    """
                 )
 
                 cursor.execute(

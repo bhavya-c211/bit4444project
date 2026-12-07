@@ -20,6 +20,9 @@
             {% if order.status == "Draft" %}
             <div>
                 <a class="btn btn-primary" href="{{ url_for('order_edit', order_id=order.id) }}">Edit Draft</a>
+                <form class="d-inline" method="post" action="{{ url_for('order_confirm', order_id=order.id) }}">
+                    <button class="btn btn-success" type="submit">Confirm order</button>
+                </form>
                 <form class="d-inline" method="post" action="{{ url_for('order_delete', order_id=order.id) }}">
                     <button class="btn btn-danger" type="submit">Delete Draft</button>
                 </form>
@@ -34,6 +37,7 @@
                         <th scope="col">Dimensions</th>
                         <th scope="col">Material</th>
                         <th scope="col">Quantity</th>
+                        <th scope="col">Production status</th>
                         <th scope="col">Design notes</th>
                     </tr>
                 </thead>
@@ -43,6 +47,7 @@
                         <td>{{ item.width }} × {{ item.height }} {{ item.unit }}</td>
                         <td>{{ item.material }}</td>
                         <td>{{ item.quantity }}</td>
+                        <td>{{ item.production_status or "Not queued" }}</td>
                         <td>{{ item.design_notes or "—" }}</td>
                     </tr>
                     {% endfor %}

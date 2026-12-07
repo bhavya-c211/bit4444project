@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS banner_items (
     unit VARCHAR(20) NOT NULL,
     material VARCHAR(255) NOT NULL,
     quantity INT NOT NULL,
+    production_status ENUM(
+        'Queued',
+        'In Production',
+        'Ready for Pickup/Delivery',
+        'Completed',
+        'Cancelled'
+    ) NULL DEFAULT NULL,
     design_notes TEXT NULL,
     PRIMARY KEY (id),
     INDEX idx_banner_items_order_id (order_id),

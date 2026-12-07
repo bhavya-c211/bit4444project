@@ -107,7 +107,7 @@ class OrderHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         return int(response.headers["Location"].rsplit("/", 1)[-1])
 
-    def test_existing_quantity_column_is_migrated_to_int(self):
+    def test_existing_order_database_is_migrated_to_production_queue(self):
         customer_id = self.create_customer()
         order_id = self.create_order(customer_id)
         connection = pymysql.connect(
@@ -121,8 +121,15 @@ class OrderHTTPTests(unittest.TestCase):
         try:
             with connection.cursor() as cursor:
                 cursor.execute(
+                    "UPDATE orders SET status = 'Confirmed' WHERE id = %s",
+                    (order_id,),
+                )
+                cursor.execute(
                     "ALTER TABLE banner_items "
                     "MODIFY quantity DECIMAL(10, 2) NOT NULL"
+                )
+                cursor.execute(
+                    "ALTER TABLE banner_items DROP COLUMN production_status"
                 )
             connection.commit()
         finally:
@@ -151,14 +158,21 @@ class OrderHTTPTests(unittest.TestCase):
                 )
                 quantity_type = cursor.fetchone()[0]
                 cursor.execute(
-                    "SELECT quantity FROM banner_items WHERE order_id = %s",
+                    """
+                    SELECT quantity, production_status
+                    FROM banner_items
+                    WHERE order_id = %s
+                    """,
                     (order_id,),
                 )
-                quantity = cursor.fetchone()[0]
+                quantity, production_status = cursor.fetchone()
         finally:
             connection.close()
 
-        self.assertEqual((quantity_type, quantity), ("int", 2))
+        self.assertEqual(
+            (quantity_type, quantity, production_status),
+            ("int", 2, "Queued"),
+        )
 
     def test_owner_can_create_draft_order_with_existing_customer_and_multiple_items(self):
         customer_id = self.create_customer()
@@ -188,6 +202,31 @@ class OrderHTTPTests(unittest.TestCase):
             ),
             (200, True, True, True, True, True, True),
         )
+
+    def test_owner_can_confirm_draft_order_and_queue_all_items(self):
+        customer_id = self.create_customer()
+        data = self.valid_order_data(customer_id)
+        data.update(
+            {
+                "items[1][width]": "24",
+                "items[1][height]": "12",
+                "items[1][unit]": "cm",
+                "items[1][material]": "mesh",
+                "items[1][quantity]": "1",
+                "items[1][design_notes]": "Second banner design.",
+            }
+        )
+        create_response = self.client.post("/orders/new", data=data)
+        order_id = int(create_response.headers["Location"].rsplit("/", 1)[-1])
+
+        response = self.client.post(
+            f"/orders/{order_id}/confirm",
+            follow_redirects=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Status: Confirmed", response.data)
+        self.assertEqual(response.data.count(b"Queued"), 2)
 
     def test_owner_can_edit_a_draft_order_and_its_banner_items(self):
         customer_id = self.create_customer()
