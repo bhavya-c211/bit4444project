@@ -1,0 +1,63 @@
+services:
+  database:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: banner_orders
+      MYSQL_USER: banner_orders
+      MYSQL_PASSWORD: banner_orders_dev
+      MYSQL_ROOT_PASSWORD: banner_orders_root_dev
+    volumes:
+      - banner_orders_data:/var/lib/mysql
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p$${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    environment:
+      MYSQL_HOST: database
+      MYSQL_PORT: 3306
+      MYSQL_USER: banner_orders
+      MYSQL_PASSWORD: banner_orders_dev
+      MYSQL_DATABASE: banner_orders
+    ports:
+      - "5005:5005"
+    depends_on:
+      database:
+        condition: service_healthy
+
+  test-database:
+    image: mysql:8.4
+    profiles: ["test"]
+    environment:
+      MYSQL_DATABASE: test_banner_orders
+      MYSQL_USER: banner_orders_test
+      MYSQL_PASSWORD: banner_orders_test
+      MYSQL_ROOT_PASSWORD: banner_orders_test_root
+    volumes:
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p$${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  tests:
+    build: .
+    profiles: ["test"]
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]
+    environment:
+      TEST_MYSQL_HOST: test-database
+      TEST_MYSQL_PORT: 3306
+      TEST_MYSQL_USER: banner_orders_test
+      TEST_MYSQL_PASSWORD: banner_orders_test
+      TEST_MYSQL_DATABASE: test_banner_orders
+    depends_on:
+      test-database:
+        condition: service_healthy
+
+volumes:
+  banner_orders_data:

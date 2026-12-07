@@ -1,0 +1,218 @@
+import os
+import unittest
+from pathlib import Path
+
+import pymysql
+
+from app import create_app
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TEST_DATABASE_ENV = {
+    "MYSQL_HOST": "TEST_MYSQL_HOST",
+    "MYSQL_PORT": "TEST_MYSQL_PORT",
+    "MYSQL_USER": "TEST_MYSQL_USER",
+    "MYSQL_PASSWORD": "TEST_MYSQL_PASSWORD",
+    "MYSQL_DATABASE": "TEST_MYSQL_DATABASE",
+}
+
+
+def test_database_config():
+    missing = [env_name for env_name in TEST_DATABASE_ENV.values() if env_name not in os.environ]
+    if missing:
+        raise RuntimeError(
+            "Set a dedicated MySQL test database before running customer tests: "
+            + ", ".join(missing)
+        )
+
+    config = {
+        config_name: os.environ[env_name]
+        for config_name, env_name in TEST_DATABASE_ENV.items()
+    }
+    config["MYSQL_PORT"] = int(config["MYSQL_PORT"])
+    if not config["MYSQL_DATABASE"].lower().startswith("test_"):
+        raise RuntimeError("TEST_MYSQL_DATABASE must start with 'test_' to protect other databases")
+    return config
+
+
+class CustomerHTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mysql_config = test_database_config()
+        cls.app = create_app(
+            {
+                **cls.mysql_config,
+                "TESTING": True,
+            }
+        )
+        cls.reset_test_schema()
+
+    @classmethod
+    def reset_test_schema(cls):
+        connection = pymysql.connect(
+            host=cls.mysql_config["MYSQL_HOST"],
+            port=cls.mysql_config["MYSQL_PORT"],
+            user=cls.mysql_config["MYSQL_USER"],
+            password=cls.mysql_config["MYSQL_PASSWORD"],
+            database=cls.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET FOREIGN_KEY_CHECKS = 0")
+                cursor.execute("DROP TABLE IF EXISTS orders")
+                cursor.execute("DROP TABLE IF EXISTS customers")
+                cursor.execute("SET FOREIGN_KEY_CHECKS = 1")
+                schema = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
+                for statement in schema.split(";"):
+                    if statement.strip():
+                        cursor.execute(statement)
+            connection.commit()
+        finally:
+            connection.close()
+
+    def setUp(self):
+        self.client = self.app.test_client()
+
+    def create_customer(self, name="Avery Signs", instagram_handle="@averysigns"):
+        response = self.client.post(
+            "/customers/new",
+            data={
+                "name": name,
+                "instagram_handle": instagram_handle,
+                "phone": "",
+                "email": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        return int(response.headers["Location"].rsplit("/", 1)[-1])
+
+    def test_created_customer_can_be_viewed(self):
+        response = self.client.post(
+            "/customers/new",
+            data={
+                "name": "Avery Signs",
+                "instagram_handle": "@averysigns",
+                "phone": "",
+                "email": "",
+            },
+            follow_redirects=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Avery Signs", response.data)
+        self.assertIn(b"@averysigns", response.data)
+        self.assertIn(b"/customers", self.client.get("/customers").data)
+
+    def test_missing_instagram_handle_is_rejected_without_losing_form_values(self):
+        response = self.client.post(
+            "/customers/new",
+            data={
+                "name": "  Avery Signs  ",
+                "instagram_handle": " ",
+                "phone": "555-0123",
+                "email": "avery@example.com",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Instagram handle is required.", response.data)
+        self.assertIn(b'value="  Avery Signs  "', response.data)
+        self.assertIn(b'value=" "', response.data)
+        self.assertIn(b'value="555-0123"', response.data)
+        self.assertIn(b'value="avery@example.com"', response.data)
+
+    def test_missing_customer_name_is_rejected_without_losing_instagram_handle(self):
+        response = self.client.post(
+            "/customers/new",
+            data={
+                "name": "",
+                "instagram_handle": "@averysigns",
+                "phone": "",
+                "email": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Name is required.", response.data)
+        self.assertIn(b'value="@averysigns"', response.data)
+
+    def test_customer_can_be_edited_and_viewed_with_updated_details(self):
+        customer_id = self.create_customer(
+            name="Edit Target Customer",
+            instagram_handle="@edit-target",
+        )
+
+        response = self.client.post(
+            f"/customers/{customer_id}/edit",
+            data={
+                "name": "Avery Banner Studio",
+                "instagram_handle": "@averybanners",
+                "phone": "555-0199",
+                "email": "hello@averybanners.example",
+            },
+            follow_redirects=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Avery Banner Studio", response.data)
+        self.assertIn(b"@averybanners", response.data)
+        self.assertIn(b"555-0199", response.data)
+        self.assertIn(b"hello@averybanners.example", response.data)
+        customer_list = self.client.get("/customers").data
+        self.assertIn(b"Avery Banner Studio", customer_list)
+        self.assertNotIn(b"Edit Target Customer", customer_list)
+
+    def test_customer_without_orders_can_be_deleted(self):
+        customer_id = self.create_customer(
+            name="Delete Target Customer",
+            instagram_handle="@delete-target",
+        )
+
+        response = self.client.post(
+            f"/customers/{customer_id}/delete",
+            follow_redirects=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Customer deleted.", response.data)
+        self.assertNotIn(
+            b"Delete Target Customer",
+            self.client.get("/customers").data,
+        )
+
+    def test_customer_with_orders_cannot_be_deleted(self):
+        customer_id = self.create_customer(
+            name="Retained Customer",
+            instagram_handle="@retained-customer",
+        )
+        connection = pymysql.connect(
+            host=self.mysql_config["MYSQL_HOST"],
+            port=self.mysql_config["MYSQL_PORT"],
+            user=self.mysql_config["MYSQL_USER"],
+            password=self.mysql_config["MYSQL_PASSWORD"],
+            database=self.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "INSERT INTO orders (customer_id) VALUES (%s)",
+                    (customer_id,),
+                )
+            connection.commit()
+        finally:
+            connection.close()
+
+        response = self.client.post(
+            f"/customers/{customer_id}/delete",
+            follow_redirects=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Customers with orders cannot be deleted.", response.data)
+        self.assertIn(b"Retained Customer", response.data)
+
+
+if __name__ == "__main__":
+    unittest.main()
