@@ -28,7 +28,12 @@
                 </form>
             </div>
             {% elif order.status == "Confirmed" %}
-            <a class="btn btn-outline-primary" href="{{ url_for('order_edit', order_id=order.id) }}">Change due date</a>
+            <div>
+                <a class="btn btn-outline-primary" href="{{ url_for('order_edit', order_id=order.id) }}">Change due date</a>
+                <form class="d-inline" method="post" action="{{ url_for('order_cancel', order_id=order.id) }}" onsubmit="return confirm('Cancel this order? All items not yet completed will be cancelled.');">
+                    <button class="btn btn-danger" type="submit">Cancel order</button>
+                </form>
+            </div>
             {% endif %}
         </div>
         <h3>Banner items</h3>
@@ -49,7 +54,20 @@
                         <td>{{ item.width }} × {{ item.height }} {{ item.unit }}</td>
                         <td>{{ item.material }}</td>
                         <td>{{ item.quantity }}</td>
-                        <td>{{ item.production_status or "Not queued" }}</td>
+                        <td>
+                            {% if order.status == "Confirmed" %}
+                            <form method="post" action="{{ url_for('order_item_status_update', order_id=order.id, item_id=item.id) }}">
+                                <select class="form-select form-select-sm mb-2" id="item-{{ item.id }}-production-status" name="production_status" aria-label="Production status for banner item {{ item.id }}">
+                                    {% for status in production_statuses %}
+                                    <option value="{{ status }}" {% if (item.production_status or "Queued") == status %}selected{% endif %}>{{ status }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button class="btn btn-sm btn-primary" type="submit">Update</button>
+                            </form>
+                            {% else %}
+                            {{ item.production_status or "Not queued" }}
+                            {% endif %}
+                        </td>
                         <td>{{ item.design_notes or "—" }}</td>
                     </tr>
                     {% endfor %}

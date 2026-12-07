@@ -109,6 +109,23 @@ class OrderHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         return int(response.headers["Location"].rsplit("/", 1)[-1])
 
+    def create_order_with_item_count(self, customer_id, item_count):
+        data = self.valid_order_data(customer_id)
+        for index in range(1, item_count):
+            data.update(
+                {
+                    f"items[{index}][width]": str(24 * index),
+                    f"items[{index}][height]": str(12 * index),
+                    f"items[{index}][unit]": "in",
+                    f"items[{index}][material]": f"Test material {index}",
+                    f"items[{index}][quantity]": "1",
+                    f"items[{index}][design_notes]": f"Item {index} design.",
+                }
+            )
+        response = self.client.post("/orders/new", data=data)
+        self.assertEqual(response.status_code, 302)
+        return int(response.headers["Location"].rsplit("/", 1)[-1])
+
     def confirm_order(self, order_id):
         response = self.client.post(f"/orders/{order_id}/confirm")
         self.assertEqual(response.status_code, 302)
@@ -161,6 +178,36 @@ class OrderHTTPTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def read_order_state(self, order_id):
+        connection = pymysql.connect(
+            host=self.mysql_config["MYSQL_HOST"],
+            port=self.mysql_config["MYSQL_PORT"],
+            user=self.mysql_config["MYSQL_USER"],
+            password=self.mysql_config["MYSQL_PASSWORD"],
+            database=self.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT status FROM orders WHERE id = %s",
+                    (order_id,),
+                )
+                order_status = cursor.fetchone()[0]
+                cursor.execute(
+                    """
+                    SELECT id, production_status
+                    FROM banner_items
+                    WHERE order_id = %s
+                    ORDER BY id
+                    """,
+                    (order_id,),
+                )
+                item_states = cursor.fetchall()
+            return order_status, item_states
+        finally:
+            connection.close()
+
     def test_existing_order_database_is_migrated_to_production_queue(self):
         customer_id = self.create_customer()
         order_id = self.create_order(customer_id)
@@ -177,6 +224,10 @@ class OrderHTTPTests(unittest.TestCase):
                 cursor.execute(
                     "UPDATE orders SET status = 'Confirmed' WHERE id = %s",
                     (order_id,),
+                )
+                cursor.execute(
+                    "ALTER TABLE orders "
+                    "MODIFY status ENUM('Draft', 'Confirmed') NOT NULL DEFAULT 'Draft'"
                 )
                 cursor.execute(
                     "ALTER TABLE banner_items "
@@ -213,6 +264,16 @@ class OrderHTTPTests(unittest.TestCase):
                 quantity_type = cursor.fetchone()[0]
                 cursor.execute(
                     """
+                    SELECT COLUMN_TYPE
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'orders'
+                      AND COLUMN_NAME = 'status'
+                    """
+                )
+                order_status_type = cursor.fetchone()[0]
+                cursor.execute(
+                    """
                     SELECT quantity, production_status
                     FROM banner_items
                     WHERE order_id = %s
@@ -227,6 +288,7 @@ class OrderHTTPTests(unittest.TestCase):
             (quantity_type, quantity, production_status),
             ("int", 2, "Queued"),
         )
+        self.assertIn("'Cancelled'", order_status_type)
 
     def test_owner_can_create_draft_order_with_existing_customer_and_multiple_items(self):
         customer_id = self.create_customer()
@@ -280,7 +342,136 @@ class OrderHTTPTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Status: Confirmed", response.data)
-        self.assertEqual(response.data.count(b"Queued"), 2)
+        order_status, item_states = self.read_order_state(order_id)
+        self.assertEqual(order_status, "Confirmed")
+        self.assertEqual(
+            [status for _, status in item_states],
+            ["Queued", "Queued"],
+        )
+
+    def test_confirmed_items_can_skip_forward_and_move_backward_independently(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order_with_item_count(customer_id, item_count=2)
+        draft_detail = self.client.get(f"/orders/{order_id}")
+        self.confirm_order(order_id)
+        _, item_states = self.read_order_state(order_id)
+        item_ids = [item_id for item_id, _ in item_states]
+        confirmed_detail = self.client.get(f"/orders/{order_id}")
+
+        self.assertNotIn(b'name="production_status"', draft_detail.data)
+        for status in (
+            "Queued",
+            "In Production",
+            "Ready for Pickup/Delivery",
+            "Completed",
+            "Cancelled",
+        ):
+            self.assertIn(
+                f'value="{status}"'.encode(),
+                confirmed_detail.data,
+            )
+
+        skip_response = self.client.post(
+            f"/orders/{order_id}/items/{item_ids[0]}/status",
+            data={"production_status": "Ready for Pickup/Delivery"},
+        )
+        self.assertEqual(skip_response.status_code, 302)
+        _, item_states = self.read_order_state(order_id)
+        self.assertEqual(
+            [status for _, status in item_states],
+            ["Ready for Pickup/Delivery", "Queued"],
+        )
+
+        complete_response = self.client.post(
+            f"/orders/{order_id}/items/{item_ids[0]}/status",
+            data={"production_status": "Completed"},
+        )
+        self.assertEqual(complete_response.status_code, 302)
+        _, item_states = self.read_order_state(order_id)
+        self.assertEqual(
+            [status for _, status in item_states],
+            ["Completed", "Queued"],
+        )
+
+        reverse_response = self.client.post(
+            f"/orders/{order_id}/items/{item_ids[0]}/status",
+            data={"production_status": "In Production"},
+        )
+        self.assertEqual(reverse_response.status_code, 302)
+        cancel_item_response = self.client.post(
+            f"/orders/{order_id}/items/{item_ids[1]}/status",
+            data={"production_status": "Cancelled"},
+        )
+        self.assertEqual(cancel_item_response.status_code, 302)
+        _, item_states = self.read_order_state(order_id)
+        self.assertEqual(
+            [status for _, status in item_states],
+            ["In Production", "Cancelled"],
+        )
+
+        invalid_response = self.client.post(
+            f"/orders/{order_id}/items/{item_ids[0]}/status",
+            data={"production_status": "Invalid"},
+        )
+        self.assertEqual(invalid_response.status_code, 400)
+        self.assertIn(b"Select a valid production status.", invalid_response.data)
+
+    def test_order_cancellation_preserves_completed_items_and_retains_history(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order_with_item_count(customer_id, item_count=3)
+        self.confirm_order(order_id)
+        self.set_order_item_statuses(
+            order_id,
+            ["Completed", "In Production", "Cancelled"],
+        )
+        detail_before_cancel = self.client.get(f"/orders/{order_id}")
+
+        response = self.client.post(
+            f"/orders/{order_id}/cancel",
+            follow_redirects=True,
+        )
+
+        self.assertIn(b"Cancel order", detail_before_cancel.data)
+        self.assertIn(b"confirm(", detail_before_cancel.data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Status: Cancelled", response.data)
+        order_status, item_states = self.read_order_state(order_id)
+        self.assertEqual(order_status, "Cancelled")
+        self.assertEqual(
+            [status for _, status in item_states],
+            ["Completed", "Cancelled", "Cancelled"],
+        )
+
+        home_response = self.client.get("/")
+        calendar_response = self.client.get("/calendar?month=2099-12")
+        history_response = self.client.get(
+            "/calendar?month=2099-12&include_history=1"
+        )
+        self.assertEqual(home_response.status_code, 200)
+        self.assertNotIn(
+            f'href="/orders/{order_id}"'.encode(),
+            home_response.data,
+        )
+        self.assertEqual(calendar_response.status_code, 200)
+        self.assertNotIn(
+            f'href="/orders/{order_id}"'.encode(),
+            calendar_response.data,
+        )
+        self.assertEqual(history_response.status_code, 200)
+        self.assertIn(
+            f'href="/orders/{order_id}"'.encode(),
+            history_response.data,
+        )
+
+        delete_response = self.client.post(
+            f"/orders/{order_id}/delete",
+            follow_redirects=True,
+        )
+        self.assertIn(
+            b"Only Draft orders can be deleted.",
+            delete_response.data,
+        )
+        self.assertEqual(self.read_order_state(order_id)[0], "Cancelled")
 
     def test_calendar_shows_confirmed_orders_for_selected_month_and_links_to_details(self):
         customer_id = self.create_customer()

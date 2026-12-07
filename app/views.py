@@ -614,7 +614,7 @@ def orders_calendar():
                 FROM orders o
                 JOIN customers c ON c.id = o.customer_id
                 JOIN banner_items item ON item.order_id = o.id
-                WHERE o.status = 'Confirmed'
+                WHERE o.status IN ('Confirmed', 'Cancelled')
                   AND o.due_date BETWEEN %s AND %s
                 ORDER BY o.due_date, o.id, item.id
                 """,
@@ -732,7 +732,11 @@ def order_new():
 @app.route("/orders/<int:order_id>")
 def order_detail(order_id):
     order = _order_or_404(order_id)
-    return render_template("orders/detail.html", order=order)
+    return render_template(
+        "orders/detail.html",
+        order=order,
+        production_statuses=PRODUCTION_STATUSES,
+    )
 
 
 @app.route("/orders/<int:order_id>/confirm", methods=["POST"])
@@ -767,6 +771,92 @@ def order_confirm(order_id):
         connection.close()
 
     flash("Order confirmed.", "success")
+    return redirect(url_for("order_detail", order_id=order_id))
+
+
+def _require_confirmed_order_for_update(cursor, order_id):
+    cursor.execute(
+        "SELECT status FROM orders WHERE id = %s FOR UPDATE",
+        (order_id,),
+    )
+    order = cursor.fetchone()
+    if order is None:
+        abort(404)
+    if order["status"] != "Confirmed":
+        abort(403)
+
+
+@app.route(
+    "/orders/<int:order_id>/items/<int:item_id>/status",
+    methods=["POST"],
+)
+def order_item_status_update(order_id, item_id):
+    production_status = request.form.get("production_status", "")
+    if production_status not in PRODUCTION_STATUSES:
+        abort(400, description="Select a valid production status.")
+
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            _require_confirmed_order_for_update(cursor, order_id)
+
+            cursor.execute(
+                """
+                SELECT id
+                FROM banner_items
+                WHERE id = %s AND order_id = %s
+                FOR UPDATE
+                """,
+                (item_id, order_id),
+            )
+            if cursor.fetchone() is None:
+                abort(404)
+
+            cursor.execute(
+                """
+                UPDATE banner_items
+                SET production_status = %s
+                WHERE id = %s AND order_id = %s
+                """,
+                (production_status, item_id, order_id),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+
+    flash("Banner item status updated.", "success")
+    return redirect(url_for("order_detail", order_id=order_id))
+
+
+@app.route("/orders/<int:order_id>/cancel", methods=["POST"])
+def order_cancel(order_id):
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            _require_confirmed_order_for_update(cursor, order_id)
+
+            cursor.execute(
+                """
+                UPDATE banner_items
+                SET production_status = 'Cancelled'
+                WHERE order_id = %s
+                  AND COALESCE(production_status, 'Queued') <> 'Completed'
+                """,
+                (order_id,),
+            )
+            cursor.execute(
+                """
+                UPDATE orders
+                SET status = 'Cancelled'
+                WHERE id = %s AND status = 'Confirmed'
+                """,
+                (order_id,),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+
+    flash("Order cancelled.", "success")
     return redirect(url_for("order_detail", order_id=order_id))
 
 

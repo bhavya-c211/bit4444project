@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS orders (
     customer_id BIGINT UNSIGNED NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     due_date DATE NOT NULL,
-    status ENUM('Draft', 'Confirmed') NOT NULL DEFAULT 'Draft',
+    status ENUM('Draft', 'Confirmed', 'Cancelled') NOT NULL DEFAULT 'Draft',
     fulfillment_method ENUM('Pickup', 'Delivery') NOT NULL DEFAULT 'Pickup',
     delivery_address TEXT NULL,
     notes TEXT NULL,

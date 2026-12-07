@@ -7,7 +7,7 @@ from app.database import connect
 ORDER_COLUMNS = {
     "created_at": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
     "due_date": "DATE NULL",
-    "status": "ENUM('Draft', 'Confirmed') NOT NULL DEFAULT 'Draft'",
+    "status": "ENUM('Draft', 'Confirmed', 'Cancelled') NOT NULL DEFAULT 'Draft'",
     "fulfillment_method": "ENUM('Pickup', 'Delivery') NOT NULL DEFAULT 'Pickup'",
     "delivery_address": "TEXT NULL",
     "notes": "TEXT NULL",
@@ -48,6 +48,29 @@ def initialize_schema():
                         cursor.execute(
                             f"ALTER TABLE orders ADD COLUMN `{column_name}` {definition}"
                         )
+
+                cursor.execute(
+                    """
+                    SELECT COLUMN_TYPE
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'orders'
+                      AND COLUMN_NAME = 'status'
+                    """
+                )
+                order_status_column = cursor.fetchone()
+                if (
+                    order_status_column is not None
+                    and "'cancelled'" not in order_status_column["COLUMN_TYPE"].lower()
+                ):
+                    cursor.execute(
+                        """
+                        ALTER TABLE orders
+                        MODIFY status
+                            ENUM('Draft', 'Confirmed', 'Cancelled')
+                            NOT NULL DEFAULT 'Draft'
+                        """
+                    )
 
                 cursor.execute(
                     "UPDATE orders SET due_date = CURRENT_DATE WHERE due_date IS NULL"
