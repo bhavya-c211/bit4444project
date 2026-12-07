@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pymysql
 
-from app import create_app
+from app import app
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,12 +39,8 @@ class CustomerHTTPTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.mysql_config = test_database_config()
-        cls.app = create_app(
-            {
-                **cls.mysql_config,
-                "TESTING": True,
-            }
-        )
+        cls.app = app
+        cls.app.config.update(cls.mysql_config, TESTING=True)
         cls.reset_test_schema()
 
     @classmethod

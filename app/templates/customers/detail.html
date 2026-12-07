@@ -14,15 +14,15 @@
             <dt class="col-sm-3">Email</dt>
             <dd class="col-sm-9">{{ customer.email or "—" }}</dd>
         </dl>
-        <a class="btn btn-primary" href="{{ url_for('main.customer_edit', customer_id=customer.id) }}">Edit customer</a>
+        <a class="btn btn-primary" href="{{ url_for('customer_edit', customer_id=customer.id) }}">Edit customer</a>
         {% if customer.has_orders %}
         <p class="mt-3 mb-0">Customers with orders cannot be deleted.</p>
         {% else %}
-        <form class="d-inline" method="post" action="{{ url_for('main.customer_delete', customer_id=customer.id) }}">
+        <form class="d-inline" method="post" action="{{ url_for('customer_delete', customer_id=customer.id) }}">
             <button class="btn btn-danger" type="submit">Delete customer</button>
         </form>
         {% endif %}
-        <a class="btn btn-secondary" href="{{ url_for('main.customers_index') }}">Back to customers</a>
+        <a class="btn btn-secondary" href="{{ url_for('customers_index') }}">Back to customers</a>
     </div>
 </div>
 {% endblock content %}

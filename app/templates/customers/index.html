@@ -7,7 +7,7 @@
     <div class="bg-faded p-5 rounded">
         <div class="d-flex justify-content-between align-items-center mb-4">
             <h2 class="mb-0">Customers</h2>
-            <a class="btn btn-primary" href="{{ url_for('main.customer_new') }}">Add customer</a>
+            <a class="btn btn-primary" href="{{ url_for('customer_new') }}">Add customer</a>
         </div>
         {% if customers %}
         <div class="table-responsive">
@@ -23,7 +23,7 @@
                 <tbody>
                     {% for customer in customers %}
                     <tr>
-                        <td><a href="{{ url_for('main.customer_detail', customer_id=customer.id) }}">{{ customer.name }}</a></td>
+                        <td><a href="{{ url_for('customer_detail', customer_id=customer.id) }}">{{ customer.name }}</a></td>
                         <td>{{ customer.instagram_handle }}</td>
                         <td>{{ customer.phone or "—" }}</td>
                         <td>{{ customer.email or "—" }}</td>

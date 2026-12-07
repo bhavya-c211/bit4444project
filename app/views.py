@@ -1,6 +1,5 @@
 import pymysql
 from flask import (
-    Blueprint,
     abort,
     flash,
     redirect,
@@ -9,18 +8,16 @@ from flask import (
     url_for,
 )
 
+from app import app
 from app.database import connect
 
 
-bp = Blueprint("main", __name__)
-
-
-@bp.route("/")
+@app.route("/")
 def index():
     return render_template("index.html")
 
 
-@bp.route("/about")
+@app.route("/about")
 def about():
     return render_template("about.html")
 
@@ -76,7 +73,7 @@ def _normalize_customer(form_data):
     }
 
 
-@bp.route("/customers")
+@app.route("/customers")
 def customers_index():
     connection = connect()
     try:
@@ -97,7 +94,7 @@ def customers_index():
     return render_template("customers/index.html", customers=customers)
 
 
-@bp.route("/customers/new", methods=["GET", "POST"])
+@app.route("/customers/new", methods=["GET", "POST"])
 def customer_new():
     if request.method == "GET":
         return render_template(
@@ -142,16 +139,16 @@ def customer_new():
         connection.close()
 
     flash("Customer created.", "success")
-    return redirect(url_for("main.customer_detail", customer_id=customer_id))
+    return redirect(url_for("customer_detail", customer_id=customer_id))
 
 
-@bp.route("/customers/<int:customer_id>")
+@app.route("/customers/<int:customer_id>")
 def customer_detail(customer_id):
     customer = _customer_or_404(customer_id)
     return render_template("customers/detail.html", customer=customer)
 
 
-@bp.route("/customers/<int:customer_id>/edit", methods=["GET", "POST"])
+@app.route("/customers/<int:customer_id>/edit", methods=["GET", "POST"])
 def customer_edit(customer_id):
     customer = _customer_or_404(customer_id)
     if request.method == "GET":
@@ -198,10 +195,10 @@ def customer_edit(customer_id):
         connection.close()
 
     flash("Customer updated.", "success")
-    return redirect(url_for("main.customer_detail", customer_id=customer_id))
+    return redirect(url_for("customer_detail", customer_id=customer_id))
 
 
-@bp.route("/customers/<int:customer_id>/delete", methods=["POST"])
+@app.route("/customers/<int:customer_id>/delete", methods=["POST"])
 def customer_delete(customer_id):
     _customer_or_404(customer_id)
     connection = connect()
@@ -216,7 +213,7 @@ def customer_delete(customer_id):
                 connection.rollback()
                 flash("Customers with orders cannot be deleted.", "error")
                 return redirect(
-                    url_for("main.customer_detail", customer_id=customer_id)
+                    url_for("customer_detail", customer_id=customer_id)
                 )
             if cursor.rowcount == 0:
                 abort(404)
@@ -225,4 +222,4 @@ def customer_delete(customer_id):
         connection.close()
 
     flash("Customer deleted.", "success")
-    return redirect(url_for("main.customers_index"))
+    return redirect(url_for("customers_index"))
