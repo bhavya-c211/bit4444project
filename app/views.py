@@ -48,6 +48,13 @@ def index():
                 JOIN customers c ON c.id = o.customer_id
                 WHERE o.status = 'Confirmed'
                   AND o.due_date >= %s
+                  AND EXISTS (
+                      SELECT 1
+                      FROM banner_items item
+                      WHERE item.order_id = o.id
+                        AND COALESCE(item.production_status, 'Queued')
+                            NOT IN ('Completed', 'Cancelled')
+                  )
                 ORDER BY o.due_date, o.id
                 LIMIT 10
                 """,
