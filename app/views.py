@@ -1,3 +1,4 @@
+import calendar
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -90,6 +91,13 @@ MAX_BANNER_ITEM_QUANTITY = 2147483647
 MAX_BANNER_ITEM_UNIT_LENGTH = 20
 MAX_BANNER_ITEM_MATERIAL_LENGTH = 255
 MAX_TEXT_BYTES = 65535
+PRODUCTION_STATUSES = (
+    "Queued",
+    "In Production",
+    "Ready for Pickup/Delivery",
+    "Completed",
+    "Cancelled",
+)
 
 
 def _order_form_data(form):
@@ -134,6 +142,19 @@ def _order_customers():
         connection.close()
 
 
+def _validate_due_date(value, creating):
+    due_date = value.strip()
+    if not due_date:
+        return None, "Due date is required."
+    try:
+        parsed_due_date = date.fromisoformat(due_date)
+    except ValueError:
+        return None, "Enter a valid due date."
+    if creating and parsed_due_date < date.today():
+        return None, "Due date cannot be in the past."
+    return parsed_due_date, None
+
+
 def _validate_order(form_data, creating):
     errors = {"items": [{} for _ in form_data["items"]]}
     customer_id = form_data["customer_id"].strip()
@@ -159,17 +180,9 @@ def _validate_order(form_data, creating):
             finally:
                 connection.close()
 
-    due_date = form_data["due_date"].strip()
-    parsed_due_date = None
-    if not due_date:
-        errors["due_date"] = "Due date is required."
-    else:
-        try:
-            parsed_due_date = date.fromisoformat(due_date)
-        except ValueError:
-            errors["due_date"] = "Enter a valid due date."
-        if creating and parsed_due_date and parsed_due_date < date.today():
-            errors["due_date"] = "Due date cannot be in the past."
+    _, due_date_error = _validate_due_date(form_data["due_date"], creating)
+    if due_date_error:
+        errors["due_date"] = due_date_error
 
     fulfillment_method = form_data["fulfillment_method"]
     if fulfillment_method not in ("Pickup", "Delivery"):
@@ -515,6 +528,102 @@ def orders_index():
     return render_template("orders/index.html", orders=orders)
 
 
+@app.route("/calendar")
+def orders_calendar():
+    month_value = request.args.get("month")
+    if month_value:
+        try:
+            month_start = date.fromisoformat(f"{month_value}-01")
+        except ValueError:
+            abort(400, description="Month must use the YYYY-MM format.")
+    else:
+        month_start = date.today().replace(day=1)
+    include_history = request.args.get("include_history") == "1"
+
+    month_end = date(
+        month_start.year,
+        month_start.month,
+        calendar.monthrange(month_start.year, month_start.month)[1],
+    )
+    if month_start.month == 1:
+        previous_month = date(month_start.year - 1, 12, 1)
+    else:
+        previous_month = date(month_start.year, month_start.month - 1, 1)
+    if month_start.month == 12:
+        next_month = date(month_start.year + 1, 1, 1)
+    else:
+        next_month = date(month_start.year, month_start.month + 1, 1)
+
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT o.id, o.due_date, c.name AS customer_name,
+                       item.production_status
+                FROM orders o
+                JOIN customers c ON c.id = o.customer_id
+                JOIN banner_items item ON item.order_id = o.id
+                WHERE o.status = 'Confirmed'
+                  AND o.due_date BETWEEN %s AND %s
+                ORDER BY o.due_date, o.id, item.id
+                """,
+                (month_start, month_end),
+            )
+            order_rows = cursor.fetchall()
+    finally:
+        connection.close()
+
+    orders_by_id = {}
+    for row in order_rows:
+        order = orders_by_id.setdefault(
+            row["id"],
+            {
+                "id": row["id"],
+                "due_date": row["due_date"],
+                "customer_name": row["customer_name"],
+                "status_counts": {status: 0 for status in PRODUCTION_STATUSES},
+            },
+        )
+        item_status = row["production_status"] or "Queued"
+        order["status_counts"][item_status] += 1
+
+    orders_by_date = {}
+    for order in orders_by_id.values():
+        active_item_count = sum(
+            count
+            for status, count in order["status_counts"].items()
+            if status not in ("Completed", "Cancelled")
+        )
+        if not include_history and active_item_count == 0:
+            continue
+        order["status_counts"] = [
+            (status, count)
+            for status, count in order["status_counts"].items()
+            if count
+        ]
+        orders_by_date.setdefault(order["due_date"], []).append(order)
+
+    calendar_model = calendar.Calendar(firstweekday=6)
+    return render_template(
+        "orders/calendar.html",
+        month_start=month_start,
+        month_label=month_start.strftime("%B %Y"),
+        previous_month=previous_month,
+        next_month=next_month,
+        include_history=include_history,
+        weekday_names=[
+            calendar.day_name[weekday]
+            for weekday in calendar_model.iterweekdays()
+        ],
+        weeks=calendar_model.monthdatescalendar(
+            month_start.year,
+            month_start.month,
+        ),
+        orders_by_date=orders_by_date,
+    )
+
+
 @app.route("/orders/new", methods=["GET", "POST"])
 def order_new():
     if request.method == "GET":
@@ -614,6 +723,63 @@ def order_confirm(order_id):
 @app.route("/orders/<int:order_id>/edit", methods=["GET", "POST"])
 def order_edit(order_id):
     order = _order_or_404(order_id)
+    if order["status"] == "Confirmed":
+        if request.method == "GET":
+            return render_template(
+                "orders/due_date_form.html",
+                order=order,
+                form_data={"due_date": order["due_date"].isoformat()},
+                errors={},
+            )
+
+        due_date_value = request.form.get("due_date", "")
+        due_date, due_date_error = _validate_due_date(
+            due_date_value,
+            creating=False,
+        )
+        errors = {}
+        if due_date_error:
+            errors["due_date"] = due_date_error
+
+        if errors:
+            return (
+                render_template(
+                    "orders/due_date_form.html",
+                    order=order,
+                    form_data={"due_date": due_date_value.strip()},
+                    errors=errors,
+                ),
+                400,
+            )
+
+        connection = connect()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE orders
+                    SET due_date = %s
+                    WHERE id = %s AND status = 'Confirmed'
+                    """,
+                    (due_date, order_id),
+                )
+                if cursor.rowcount == 0:
+                    cursor.execute(
+                        """
+                        SELECT id FROM orders
+                        WHERE id = %s AND status = 'Confirmed'
+                        """,
+                        (order_id,),
+                    )
+                    if cursor.fetchone() is None:
+                        abort(403)
+            connection.commit()
+        finally:
+            connection.close()
+
+        flash("Order due date updated.", "success")
+        return redirect(url_for("order_detail", order_id=order_id))
+
     if order["status"] != "Draft":
         abort(403)
 

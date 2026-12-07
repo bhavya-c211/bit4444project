@@ -107,6 +107,51 @@ class OrderHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         return int(response.headers["Location"].rsplit("/", 1)[-1])
 
+    def confirm_order(self, order_id):
+        response = self.client.post(f"/orders/{order_id}/confirm")
+        self.assertEqual(response.status_code, 302)
+
+    def set_order_item_status(self, order_id, status):
+        self.set_order_item_statuses(order_id, [status])
+
+    def set_order_item_statuses(self, order_id, statuses):
+        connection = pymysql.connect(
+            host=self.mysql_config["MYSQL_HOST"],
+            port=self.mysql_config["MYSQL_PORT"],
+            user=self.mysql_config["MYSQL_USER"],
+            password=self.mysql_config["MYSQL_PASSWORD"],
+            database=self.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT id FROM banner_items WHERE order_id = %s ORDER BY id",
+                    (order_id,),
+                )
+                item_ids = [row[0] for row in cursor.fetchall()]
+                self.assertEqual(len(item_ids), len(statuses))
+                cursor.execute(
+                    """
+                    UPDATE banner_items
+                    SET production_status = %s
+                    WHERE id = %s
+                    """,
+                    (statuses[0], item_ids[0]),
+                )
+                for item_id, status in zip(item_ids[1:], statuses[1:]):
+                    cursor.execute(
+                        """
+                        UPDATE banner_items
+                        SET production_status = %s
+                        WHERE id = %s
+                        """,
+                        (status, item_id),
+                    )
+            connection.commit()
+        finally:
+            connection.close()
+
     def test_existing_order_database_is_migrated_to_production_queue(self):
         customer_id = self.create_customer()
         order_id = self.create_order(customer_id)
@@ -228,6 +273,110 @@ class OrderHTTPTests(unittest.TestCase):
         self.assertIn(b"Status: Confirmed", response.data)
         self.assertEqual(response.data.count(b"Queued"), 2)
 
+    def test_calendar_shows_confirmed_orders_for_selected_month_and_links_to_details(self):
+        customer_id = self.create_customer()
+        active_order_id = self.create_order(
+            customer_id,
+            due_date="2099-12-15",
+        )
+        self.confirm_order(active_order_id)
+        draft_order_id = self.create_order(
+            customer_id,
+            due_date="2099-12-20",
+        )
+        outside_order_id = self.create_order(
+            customer_id,
+            due_date="2099-11-30",
+        )
+        self.confirm_order(outside_order_id)
+
+        orders_page = self.client.get("/orders")
+        response = self.client.get("/calendar?month=2099-12")
+
+        self.assertIn(b'href="/calendar"', orders_page.data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"December 2099", response.data)
+        self.assertIn(f'href="/orders/{active_order_id}"'.encode(), response.data)
+        self.assertNotIn(f'href="/orders/{draft_order_id}"'.encode(), response.data)
+        self.assertNotIn(f'href="/orders/{outside_order_id}"'.encode(), response.data)
+        details_response = self.client.get(f"/orders/{active_order_id}")
+        self.assertEqual(details_response.status_code, 200)
+
+    def test_calendar_hides_completed_and_cancelled_history_by_default(self):
+        customer_id = self.create_customer()
+        completed_order_id = self.create_order(
+            customer_id,
+            due_date="2099-12-10",
+        )
+        self.confirm_order(completed_order_id)
+        self.set_order_item_status(completed_order_id, "Completed")
+        cancelled_order_id = self.create_order(
+            customer_id,
+            due_date="2099-12-11",
+        )
+        self.confirm_order(cancelled_order_id)
+        self.set_order_item_status(cancelled_order_id, "Cancelled")
+
+        active_response = self.client.get("/calendar?month=2099-12")
+        history_response = self.client.get(
+            "/calendar?month=2099-12&include_history=1"
+        )
+
+        self.assertEqual(active_response.status_code, 200)
+        self.assertNotIn(
+            f'href="/orders/{completed_order_id}"'.encode(),
+            active_response.data,
+        )
+        self.assertNotIn(
+            f'href="/orders/{cancelled_order_id}"'.encode(),
+            active_response.data,
+        )
+        self.assertIn(
+            f'href="/orders/{completed_order_id}"'.encode(),
+            history_response.data,
+        )
+        self.assertIn(
+            f'href="/orders/{cancelled_order_id}"'.encode(),
+            history_response.data,
+        )
+        self.assertIn(b"include_history=1", history_response.data)
+
+    def test_calendar_summarizes_mixed_item_statuses_once_per_order(self):
+        customer_id = self.create_customer()
+        data = self.valid_order_data(customer_id)
+        data.update(
+            {
+                "due_date": "2099-12-12",
+                "items[1][width]": "24",
+                "items[1][height]": "12",
+                "items[1][unit]": "cm",
+                "items[1][material]": "mesh",
+                "items[1][quantity]": "1",
+                "items[1][design_notes]": "Second banner design.",
+                "items[2][width]": "48",
+                "items[2][height]": "24",
+                "items[2][unit]": "in",
+                "items[2][material]": "blockout vinyl",
+                "items[2][quantity]": "1",
+                "items[2][design_notes]": "Third banner design.",
+            }
+        )
+        create_response = self.client.post("/orders/new", data=data)
+        order_id = int(create_response.headers["Location"].rsplit("/", 1)[-1])
+        self.confirm_order(order_id)
+        self.set_order_item_statuses(
+            order_id,
+            ["Queued", "In Production", "Completed"],
+        )
+
+        response = self.client.get("/calendar?month=2099-12")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data.count(f'href="/orders/{order_id}"'.encode()), 1)
+        self.assertIn(b"Queued: 1", response.data)
+        self.assertIn(b"In Production: 1", response.data)
+        self.assertIn(b"Completed: 1", response.data)
+
     def test_owner_can_edit_a_draft_order_and_its_banner_items(self):
         customer_id = self.create_customer()
         order_id = self.create_order(customer_id)
@@ -262,6 +411,41 @@ class OrderHTTPTests(unittest.TestCase):
             ),
             (200, True, True, True, True, True, True),
         )
+
+    def test_confirmed_order_due_date_can_be_changed_through_its_form(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order(customer_id, due_date="2099-12-10")
+        self.confirm_order(order_id)
+        self.set_order_item_status(order_id, "In Production")
+
+        details_response = self.client.get(f"/orders/{order_id}")
+        form_response = self.client.get(f"/orders/{order_id}/edit")
+        response = self.client.post(
+            f"/orders/{order_id}/edit",
+            data={"due_date": "2099-12-20"},
+            follow_redirects=True,
+        )
+
+        self.assertIn(b"Change due date", details_response.data)
+        self.assertEqual(form_response.status_code, 200)
+        self.assertIn(b"Change due date", form_response.data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Due: 2099-12-20", response.data)
+        self.assertIn(b"In Production", response.data)
+
+    def test_confirmed_order_due_date_form_rejects_invalid_date_and_retains_it(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order(customer_id)
+        self.confirm_order(order_id)
+
+        response = self.client.post(
+            f"/orders/{order_id}/edit",
+            data={"due_date": "not-a-date"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Enter a valid due date.", response.data)
+        self.assertIn(b'value="not-a-date"', response.data)
 
     def test_invalid_order_and_item_values_are_rejected_and_retained(self):
         customer_id = self.create_customer()
