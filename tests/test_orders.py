@@ -5,6 +5,7 @@ from pathlib import Path
 import pymysql
 
 from app import app
+from app.init_db import initialize_schema
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +107,59 @@ class OrderHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         return int(response.headers["Location"].rsplit("/", 1)[-1])
 
+    def test_existing_quantity_column_is_migrated_to_int(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order(customer_id)
+        connection = pymysql.connect(
+            host=self.mysql_config["MYSQL_HOST"],
+            port=self.mysql_config["MYSQL_PORT"],
+            user=self.mysql_config["MYSQL_USER"],
+            password=self.mysql_config["MYSQL_PASSWORD"],
+            database=self.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "ALTER TABLE banner_items "
+                    "MODIFY quantity DECIMAL(10, 2) NOT NULL"
+                )
+            connection.commit()
+        finally:
+            connection.close()
+
+        initialize_schema()
+
+        connection = pymysql.connect(
+            host=self.mysql_config["MYSQL_HOST"],
+            port=self.mysql_config["MYSQL_PORT"],
+            user=self.mysql_config["MYSQL_USER"],
+            password=self.mysql_config["MYSQL_PASSWORD"],
+            database=self.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT DATA_TYPE
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'banner_items'
+                      AND COLUMN_NAME = 'quantity'
+                    """
+                )
+                quantity_type = cursor.fetchone()[0]
+                cursor.execute(
+                    "SELECT quantity FROM banner_items WHERE order_id = %s",
+                    (order_id,),
+                )
+                quantity = cursor.fetchone()[0]
+        finally:
+            connection.close()
+
+        self.assertEqual((quantity_type, quantity), ("int", 2))
+
     def test_owner_can_create_draft_order_with_existing_customer_and_multiple_items(self):
         customer_id = self.create_customer()
         data = self.valid_order_data(customer_id)
@@ -194,7 +248,7 @@ class OrderHTTPTests(unittest.TestCase):
                 b"Height must be a number greater than 0." in response.data,
                 b"Unit is required." in response.data,
                 b"Material is required." in response.data,
-                b"Quantity must be a number greater than 0." in response.data,
+                b"Quantity must be a whole number greater than 0." in response.data,
                 b"Delivery address is required for Delivery." in response.data,
                 b'value="0"' in response.data,
                 b'value="wide"' in response.data,
@@ -202,6 +256,22 @@ class OrderHTTPTests(unittest.TestCase):
                 b"blockout vinyl" in response.data,
             ),
             (400, True, True, True, True, True, True, True, True, True, False),
+        )
+
+    def test_fractional_quantity_is_rejected_and_retained(self):
+        customer_id = self.create_customer()
+        data = self.valid_order_data(customer_id)
+        data["items[0][quantity]"] = "2.5"
+
+        response = self.client.post("/orders/new", data=data)
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Quantity must be a whole number greater than 0." in response.data,
+                b'value="2.5"' in response.data,
+            ),
+            (400, True, True),
         )
 
     def test_values_exceeding_database_limits_are_rejected_and_retained(self):

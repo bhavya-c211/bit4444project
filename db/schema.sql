@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS banner_items (
     height DECIMAL(10, 2) NOT NULL,
     unit VARCHAR(20) NOT NULL,
     material VARCHAR(255) NOT NULL,
-    quantity DECIMAL(10, 2) NOT NULL,
+    quantity INT NOT NULL,
     design_notes TEXT NULL,
     PRIMARY KEY (id),
     INDEX idx_banner_items_order_id (order_id),

@@ -86,6 +86,7 @@ ORDER_ITEM_FIELDS = (
 )
 MAX_BANNER_ITEM_VALUE = Decimal("99999999.99")
 MAX_BANNER_ITEM_DECIMAL_PLACES = 2
+MAX_BANNER_ITEM_QUANTITY = 2147483647
 MAX_BANNER_ITEM_UNIT_LENGTH = 20
 MAX_BANNER_ITEM_MATERIAL_LENGTH = 255
 MAX_TEXT_BYTES = 65535
@@ -198,6 +199,22 @@ def _validate_order(form_data, creating):
                 number = Decimal(value)
             except InvalidOperation:
                 number = None
+            if field == "quantity":
+                if (
+                    number is None
+                    or not number.is_finite()
+                    or number <= 0
+                    or number != number.to_integral_value()
+                ):
+                    errors["items"][index][field] = (
+                        "Quantity must be a whole number greater than 0."
+                    )
+                elif number > MAX_BANNER_ITEM_QUANTITY:
+                    errors["items"][index][field] = (
+                        "Quantity cannot exceed "
+                        f"{MAX_BANNER_ITEM_QUANTITY:,}."
+                    )
+                continue
             if number is None or not number.is_finite() or number <= 0:
                 label = field.capitalize()
                 errors["items"][index][field] = (
@@ -260,7 +277,7 @@ def _normalize_order(form_data):
                 "height": Decimal(item["height"].strip()),
                 "unit": item["unit"].strip(),
                 "material": item["material"].strip(),
-                "quantity": Decimal(item["quantity"].strip()),
+                "quantity": int(Decimal(item["quantity"].strip())),
                 "design_notes": item["design_notes"].strip() or None,
             }
             for item in form_data["items"]

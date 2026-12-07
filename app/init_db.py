@@ -49,6 +49,37 @@ def initialize_schema():
                 cursor.execute(
                     "ALTER TABLE orders MODIFY due_date DATE NOT NULL"
                 )
+
+                cursor.execute(
+                    """
+                    SELECT DATA_TYPE
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'banner_items'
+                      AND COLUMN_NAME = 'quantity'
+                    """
+                )
+                quantity_column = cursor.fetchone()
+                if (
+                    quantity_column is not None
+                    and quantity_column["DATA_TYPE"] != "int"
+                ):
+                    cursor.execute(
+                        """
+                        SELECT COUNT(*) AS fractional_count
+                        FROM banner_items
+                        WHERE quantity <> FLOOR(quantity)
+                        """
+                    )
+                    fractional_count = cursor.fetchone()["fractional_count"]
+                    if fractional_count:
+                        raise RuntimeError(
+                            "Cannot change banner item quantity to INT while "
+                            f"{fractional_count} fractional quantity value(s) exist."
+                        )
+                    cursor.execute(
+                        "ALTER TABLE banner_items MODIFY quantity INT NOT NULL"
+                    )
             connection.commit()
         finally:
             connection.close()
