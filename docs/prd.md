@@ -17,7 +17,7 @@ The application will use Python Flask, MySQL, and PyMySQL. The first version wil
 3. As the banner-shop owner, I want the upcoming section to show the next 10 eligible orders due in the future, sorted soonest first, so that I can prioritize near-term work.
 4. As the banner-shop owner, I want Draft orders excluded from the upcoming section, so that unconfirmed work does not appear alongside committed work.
 5. As the banner-shop owner, I want to create an order as a Draft, so that I can capture details before confirming the work.
-6. As the banner-shop owner, I want to record customer name and contact details on an order, so that I can identify who requested the work and reach them.
+6. As the banner-shop owner, I want each order linked to a customer record, so that I can identify who requested the work and reach them.
 7. As the banner-shop owner, I want an order creation date recorded, so that I can understand when the request entered the shop.
 8. As the banner-shop owner, I want one date-only due date per order, so that all items in the order share a clear delivery target.
 9. As the banner-shop owner, I want to add multiple banner items to one order, so that a customer's related banners can be managed together.
@@ -48,13 +48,18 @@ The application will use Python Flask, MySQL, and PyMySQL. The first version wil
 34. As the banner-shop owner, I want to search by customer or order reference, so that I can quickly find a particular order.
 35. As the banner-shop owner, I want to filter orders by due-date range and status, including historical records, so that I can focus on the work relevant to a task.
 36. As the banner-shop owner, I want order and item data to persist in MySQL, so that records remain available between application visits.
+37. As the banner-shop owner, I want to create, view, and edit customer records with a required name and Instagram handle and optional phone and email, so that customer details can be maintained for future orders.
+38. As the banner-shop owner, I want to select an existing customer when creating an order, so that I do not have to re-enter details for a returning customer.
+39. As the banner-shop owner, I want to delete a customer who has no orders, so that I can remove unused customer records.
+40. As the banner-shop owner, I want customers with orders protected from deletion, so that order history retains its customer.
+41. As the banner-shop owner, I want invalid customer, order, and banner-item input rejected with a clear message while keeping what I typed in the form, so that I can correct errors without re-entering valid data.
 
 ## Implementation Decisions
 
 - Use Python Flask for the web application.
 - Use MySQL for persistent application data and PyMySQL for database connectivity.
 - Support one application user: the shop owner. Do not add authentication, login, account management, or role-based access.
-- Represent an order separately from its banner items. An order owns the customer/contact details, creation date, one due date, fulfillment method, optional delivery address, staff notes, and Draft/Confirmed state. Each banner item owns its dimensions and unit, material, quantity, artwork/design notes or reference, and production status.
+- Represent Customers, Orders, and banner items as separate entities. A Customer has many Orders, and each Order belongs to one Customer. A Customer has a required name and Instagram handle and optional phone and email; customers can be created, viewed, and edited, and a customer with orders cannot be deleted. When creating an order for a returning customer, select the existing Customer record. An Order owns its creation date, one due date, fulfillment method, optional delivery address, staff notes, and Draft/Confirmed state. Each banner item owns its dimensions and unit, material, quantity, artwork/design notes or reference, and production status.
 - Keep order confirmation at the order level. After confirmation, track production status independently per banner item.
 - Use the item statuses Queued, In Production, Ready for Pickup/Delivery, Completed, and Cancelled. Completion is an explicit manual action after handoff. Item status changes are not automatic; staff may move an item backward to correct or reopen work.
 - Cancelling an item does not affect other items. Cancelling an order cancels its remaining active items. Completed and cancelled history is retained; Draft orders may be deleted, but confirmed orders and cancelled items may not.
@@ -63,6 +68,7 @@ The application will use Python Flask, MySQL, and PyMySQL. The first version wil
 - The home page separates overdue orders from the next 10 eligible orders due in the future, sorted by due date. Drafts are excluded from the upcoming list.
 - Provide basic search by customer/order reference and filters by due-date range and status, including historical records.
 - Store dimensions as numeric width and height values with an explicit unit per item. Keep material free text. Do not store uploaded artwork files in the first version.
+- Reject invalid input with a clear message and preserve the values entered in the form. Require Customer name and Instagram handle; require a Customer and due date for each Order; reject a due date in the past when creating an Order; require banner width, height, and quantity to be numbers greater than 0; require unit and material for every banner item; and require a delivery address when the Order's fulfillment method is Delivery.
 - Do not generate charts in the first version. If charts are added later, use FusionCharts.
 
 ## Testing Decisions
@@ -88,7 +94,6 @@ The application will use Python Flask, MySQL, and PyMySQL. The first version wil
 ## Further Notes
 
 - The workspace currently contains no application code, domain glossary, ADRs, or test suite. No existing project terminology or architecture could be carried forward.
-- The customer data model is intentionally unresolved: whether customer details should be reused across multiple orders or stored only with each order remains open.
-- Exact customer contact fields and requiredness, order-reference generation, field validation rules, and the delivery-address format remain to be decided.
+- Order-reference generation and the delivery-address format remain to be decided.
 - The exact treatment of orders due today, Draft visibility on the calendar, and whether item statuses may skip forward between stages remain open.
 - Hosting/deployment details and the required MySQL runtime configuration have not been specified.
