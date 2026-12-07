@@ -1,0 +1,306 @@
+import os
+import unittest
+from pathlib import Path
+
+import pymysql
+
+from app import app
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TEST_DATABASE_ENV = {
+    "MYSQL_HOST": "TEST_MYSQL_HOST",
+    "MYSQL_PORT": "TEST_MYSQL_PORT",
+    "MYSQL_USER": "TEST_MYSQL_USER",
+    "MYSQL_PASSWORD": "TEST_MYSQL_PASSWORD",
+    "MYSQL_DATABASE": "TEST_MYSQL_DATABASE",
+}
+
+
+def test_database_config():
+    missing = [env_name for env_name in TEST_DATABASE_ENV.values() if env_name not in os.environ]
+    if missing:
+        raise RuntimeError(
+            "Set a dedicated MySQL test database before running order tests: "
+            + ", ".join(missing)
+        )
+
+    config = {
+        config_name: os.environ[env_name]
+        for config_name, env_name in TEST_DATABASE_ENV.items()
+    }
+    config["MYSQL_PORT"] = int(config["MYSQL_PORT"])
+    if not config["MYSQL_DATABASE"].lower().startswith("test_"):
+        raise RuntimeError("TEST_MYSQL_DATABASE must start with 'test_' to protect other databases")
+    return config
+
+
+class OrderHTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mysql_config = test_database_config()
+        cls.app = app
+        cls.app.config.update(cls.mysql_config, TESTING=True)
+        cls.reset_test_schema()
+
+    @classmethod
+    def reset_test_schema(cls):
+        connection = pymysql.connect(
+            host=cls.mysql_config["MYSQL_HOST"],
+            port=cls.mysql_config["MYSQL_PORT"],
+            user=cls.mysql_config["MYSQL_USER"],
+            password=cls.mysql_config["MYSQL_PASSWORD"],
+            database=cls.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SET FOREIGN_KEY_CHECKS = 0")
+                cursor.execute("DROP TABLE IF EXISTS banner_items")
+                cursor.execute("DROP TABLE IF EXISTS orders")
+                cursor.execute("DROP TABLE IF EXISTS customers")
+                cursor.execute("SET FOREIGN_KEY_CHECKS = 1")
+                schema = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
+                for statement in schema.split(";"):
+                    if statement.strip():
+                        cursor.execute(statement)
+            connection.commit()
+        finally:
+            connection.close()
+
+    def setUp(self):
+        self.client = self.app.test_client()
+
+    def create_customer(self):
+        response = self.client.post(
+            "/customers/new",
+            data={
+                "name": "Order Test Customer",
+                "instagram_handle": "@order-test",
+                "phone": "",
+                "email": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        return int(response.headers["Location"].rsplit("/", 1)[-1])
+
+    def valid_order_data(self, customer_id):
+        return {
+            "customer_id": str(customer_id),
+            "due_date": "2099-12-31",
+            "fulfillment_method": "Pickup",
+            "delivery_address": "",
+            "notes": "Call when the order is ready.",
+            "items[0][width]": "36.5",
+            "items[0][height]": "18",
+            "items[0][unit]": "in",
+            "items[0][material]": "13oz vinyl",
+            "items[0][quantity]": "2",
+            "items[0][design_notes]": "Use the supplied logo.",
+        }
+
+    def create_order(self, customer_id, **overrides):
+        data = self.valid_order_data(customer_id)
+        data.update(overrides)
+        response = self.client.post("/orders/new", data=data)
+        self.assertEqual(response.status_code, 302)
+        return int(response.headers["Location"].rsplit("/", 1)[-1])
+
+    def test_owner_can_create_draft_order_with_existing_customer_and_multiple_items(self):
+        customer_id = self.create_customer()
+        data = self.valid_order_data(customer_id)
+        data.update(
+            {
+                "items[1][width]": "24",
+                "items[1][height]": "12",
+                "items[1][unit]": "cm",
+                "items[1][material]": "mesh",
+                "items[1][quantity]": "1",
+                "items[1][design_notes]": "Second banner design.",
+            }
+        )
+
+        response = self.client.post("/orders/new", data=data, follow_redirects=True)
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Order Test Customer" in response.data,
+                b"Draft" in response.data,
+                b"36.5" in response.data,
+                b"13oz vinyl" in response.data,
+                b"Second banner design." in response.data,
+                b"Call when the order is ready." in response.data,
+            ),
+            (200, True, True, True, True, True, True),
+        )
+
+    def test_owner_can_edit_a_draft_order_and_its_banner_items(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order(customer_id)
+
+        response = self.client.post(
+            f"/orders/{order_id}/edit",
+            data={
+                **self.valid_order_data(customer_id),
+                "due_date": "2099-11-30",
+                "fulfillment_method": "Delivery",
+                "delivery_address": "123 Banner Street",
+                "notes": "Updated order notes.",
+                "items[0][width]": "48",
+                "items[0][height]": "24",
+                "items[0][unit]": "in",
+                "items[0][material]": "blockout vinyl",
+                "items[0][quantity]": "3",
+                "items[0][design_notes]": "Updated design.",
+            },
+            follow_redirects=True,
+        )
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"2099-11-30" in response.data,
+                b"Delivery" in response.data,
+                b"123 Banner Street" in response.data,
+                b"Updated order notes." in response.data,
+                b"blockout vinyl" in response.data,
+                b"Updated design." in response.data,
+            ),
+            (200, True, True, True, True, True, True),
+        )
+
+    def test_invalid_order_and_item_values_are_rejected_and_retained(self):
+        customer_id = self.create_customer()
+        data = self.valid_order_data(customer_id)
+        data.update(
+            {
+                "fulfillment_method": "Delivery",
+                "delivery_address": "",
+                "items[0][width]": "0",
+                "items[0][height]": "wide",
+                "items[0][unit]": "",
+                "items[0][material]": "",
+                "items[0][quantity]": "-2",
+            }
+        )
+
+        response = self.client.post("/orders/new", data=data)
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Width must be a number greater than 0." in response.data,
+                b"Height must be a number greater than 0." in response.data,
+                b"Unit is required." in response.data,
+                b"Material is required." in response.data,
+                b"Quantity must be a number greater than 0." in response.data,
+                b"Delivery address is required for Delivery." in response.data,
+                b'value="0"' in response.data,
+                b'value="wide"' in response.data,
+                b'value="-2"' in response.data,
+                b"blockout vinyl" in response.data,
+            ),
+            (400, True, True, True, True, True, True, True, True, True, False),
+        )
+
+    def test_customer_and_due_date_are_required_and_past_due_date_is_rejected(self):
+        customer_id = self.create_customer()
+        data = self.valid_order_data(customer_id)
+        data.update({"customer_id": "", "due_date": ""})
+
+        missing_fields_response = self.client.post("/orders/new", data=data)
+        past_due_response = self.client.post(
+            "/orders/new",
+            data={
+                **self.valid_order_data(customer_id),
+                "due_date": "2000-01-01",
+            },
+        )
+
+        self.assertEqual(
+            (
+                missing_fields_response.status_code,
+                b"Customer is required." in missing_fields_response.data,
+                b"Due date is required." in missing_fields_response.data,
+                b' name="customer_id"' in missing_fields_response.data,
+                b'value=""' in missing_fields_response.data,
+                past_due_response.status_code,
+                b"Due date cannot be in the past." in past_due_response.data,
+                b'value="2000-01-01"' in past_due_response.data,
+            ),
+            (400, True, True, True, True, 400, True, True),
+        )
+
+    def test_order_requires_at_least_one_banner_item(self):
+        customer_id = self.create_customer()
+        data = self.valid_order_data(customer_id)
+        data = {key: value for key, value in data.items() if not key.startswith("items[")}
+
+        response = self.client.post("/orders/new", data=data)
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Add at least one banner item." in response.data,
+                b'value="2099-12-31"' in response.data,
+            ),
+            (400, True, True),
+        )
+
+    def test_draft_order_can_be_deleted(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order(customer_id, notes="Delete this draft.")
+
+        response = self.client.post(
+            f"/orders/{order_id}/delete",
+            follow_redirects=True,
+        )
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Draft order deleted." in response.data,
+                b"Delete this draft." in self.client.get("/orders").data,
+            ),
+            (200, True, False),
+        )
+
+    def test_confirmed_order_cannot_be_deleted(self):
+        customer_id = self.create_customer()
+        order_id = self.create_order(customer_id, notes="Keep this order.")
+        connection = pymysql.connect(
+            host=self.mysql_config["MYSQL_HOST"],
+            port=self.mysql_config["MYSQL_PORT"],
+            user=self.mysql_config["MYSQL_USER"],
+            password=self.mysql_config["MYSQL_PASSWORD"],
+            database=self.mysql_config["MYSQL_DATABASE"],
+            charset="utf8mb4",
+        )
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE orders SET status = 'Confirmed' WHERE id = %s",
+                    (order_id,),
+                )
+            connection.commit()
+        finally:
+            connection.close()
+
+        response = self.client.post(
+            f"/orders/{order_id}/delete",
+            follow_redirects=True,
+        )
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Only Draft orders can be deleted." in response.data,
+                b"Keep this order." in response.data,
+            ),
+            (200, True, True),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -56,6 +56,7 @@ class CustomerHTTPTests(unittest.TestCase):
         try:
             with connection.cursor() as cursor:
                 cursor.execute("SET FOREIGN_KEY_CHECKS = 0")
+                cursor.execute("DROP TABLE IF EXISTS banner_items")
                 cursor.execute("DROP TABLE IF EXISTS orders")
                 cursor.execute("DROP TABLE IF EXISTS customers")
                 cursor.execute("SET FOREIGN_KEY_CHECKS = 1")
@@ -240,7 +241,7 @@ class CustomerHTTPTests(unittest.TestCase):
         try:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "INSERT INTO orders (customer_id) VALUES (%s)",
+                    "INSERT INTO orders (customer_id, due_date) VALUES (%s, CURRENT_DATE)",
                     (customer_id,),
                 )
             connection.commit()

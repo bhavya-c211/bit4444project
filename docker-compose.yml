@@ -17,6 +17,7 @@ services:
 
   app:
     build: .
+    command: ["sh", "-c", "python -m app.init_db && gunicorn --config gunicorn-cfg.py run:app"]
     environment:
       MYSQL_HOST: database
       MYSQL_PORT: 3306

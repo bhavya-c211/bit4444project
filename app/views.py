@@ -1,3 +1,6 @@
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
 import pymysql
 from flask import (
     abort,
@@ -71,6 +74,210 @@ def _normalize_customer(form_data):
         "phone": form_data["phone"].strip() or None,
         "email": form_data["email"].strip() or None,
     }
+
+
+ORDER_ITEM_FIELDS = (
+    "width",
+    "height",
+    "unit",
+    "material",
+    "quantity",
+    "design_notes",
+)
+
+
+def _order_form_data(form):
+    form_data = {
+        "customer_id": form.get("customer_id", ""),
+        "due_date": form.get("due_date", ""),
+        "fulfillment_method": form.get("fulfillment_method", "Pickup"),
+        "delivery_address": form.get("delivery_address", ""),
+        "notes": form.get("notes", ""),
+    }
+    item_indexes = set()
+    for key in form.keys():
+        if key.startswith("items["):
+            index = key[6:].split("]", 1)[0]
+            if index.isdigit():
+                item_indexes.add(int(index))
+
+    items = [
+        {
+            field: form.get(f"items[{index}][{field}]", "")
+            for field in ORDER_ITEM_FIELDS
+        }
+        for index in sorted(item_indexes)
+    ]
+    form_data["items"] = items
+    return form_data
+
+
+def _order_customers():
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, name, instagram_handle
+                FROM customers
+                ORDER BY name, id
+                """
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+def _validate_order(form_data, creating):
+    errors = {"items": [{} for _ in form_data["items"]]}
+    customer_id = form_data["customer_id"].strip()
+    if not customer_id:
+        errors["customer_id"] = "Customer is required."
+    else:
+        try:
+            parsed_customer_id = int(customer_id)
+        except ValueError:
+            parsed_customer_id = 0
+        if parsed_customer_id <= 0:
+            errors["customer_id"] = "Select a valid customer."
+        else:
+            connection = connect()
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT id FROM customers WHERE id = %s",
+                        (parsed_customer_id,),
+                    )
+                    if cursor.fetchone() is None:
+                        errors["customer_id"] = "Select an existing customer."
+            finally:
+                connection.close()
+
+    due_date = form_data["due_date"].strip()
+    parsed_due_date = None
+    if not due_date:
+        errors["due_date"] = "Due date is required."
+    else:
+        try:
+            parsed_due_date = date.fromisoformat(due_date)
+        except ValueError:
+            errors["due_date"] = "Enter a valid due date."
+        if creating and parsed_due_date and parsed_due_date < date.today():
+            errors["due_date"] = "Due date cannot be in the past."
+
+    fulfillment_method = form_data["fulfillment_method"]
+    if fulfillment_method not in ("Pickup", "Delivery"):
+        errors["fulfillment_method"] = "Select Pickup or Delivery."
+    elif (
+        fulfillment_method == "Delivery"
+        and not form_data["delivery_address"].strip()
+    ):
+        errors["delivery_address"] = "Delivery address is required for Delivery."
+
+    if not form_data["items"]:
+        errors["item_list"] = "Add at least one banner item."
+
+    for index, item in enumerate(form_data["items"]):
+        for field in ("width", "height", "quantity"):
+            value = item[field].strip()
+            try:
+                number = Decimal(value)
+            except InvalidOperation:
+                number = None
+            if number is None or not number.is_finite() or number <= 0:
+                label = field.capitalize()
+                errors["items"][index][field] = (
+                    f"{label} must be a number greater than 0."
+                )
+        if not item["unit"].strip():
+            errors["items"][index]["unit"] = "Unit is required."
+        if not item["material"].strip():
+            errors["items"][index]["material"] = "Material is required."
+
+    has_field_errors = any(
+        value for field, value in errors.items() if field != "items"
+    )
+    if not has_field_errors and not any(errors["items"]):
+        return {}
+    return errors
+
+
+def _normalize_order(form_data):
+    return {
+        "customer_id": int(form_data["customer_id"]),
+        "due_date": date.fromisoformat(form_data["due_date"]),
+        "fulfillment_method": form_data["fulfillment_method"],
+        "delivery_address": form_data["delivery_address"].strip() or None,
+        "notes": form_data["notes"].strip() or None,
+        "items": [
+            {
+                "width": Decimal(item["width"].strip()),
+                "height": Decimal(item["height"].strip()),
+                "unit": item["unit"].strip(),
+                "material": item["material"].strip(),
+                "quantity": Decimal(item["quantity"].strip()),
+                "design_notes": item["design_notes"].strip() or None,
+            }
+            for item in form_data["items"]
+        ],
+    }
+
+
+def _insert_banner_items(cursor, order_id, items):
+    cursor.executemany(
+        """
+        INSERT INTO banner_items
+            (order_id, width, height, unit, material, quantity, design_notes)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        [
+            (
+                order_id,
+                item["width"],
+                item["height"],
+                item["unit"],
+                item["material"],
+                item["quantity"],
+                item["design_notes"],
+            )
+            for item in items
+        ],
+    )
+
+
+def _order_or_404(order_id):
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT o.id, o.customer_id, o.created_at, o.due_date, o.status,
+                       o.fulfillment_method, o.delivery_address, o.notes,
+                       c.name AS customer_name, c.instagram_handle
+                FROM orders o
+                JOIN customers c ON c.id = o.customer_id
+                WHERE o.id = %s
+                """,
+                (order_id,),
+            )
+            order = cursor.fetchone()
+            if order is not None:
+                cursor.execute(
+                    """
+                    SELECT id, width, height, unit, material, quantity, design_notes
+                    FROM banner_items
+                    WHERE order_id = %s
+                    ORDER BY id
+                    """,
+                    (order_id,),
+                )
+                order["items"] = cursor.fetchall()
+    finally:
+        connection.close()
+
+    if order is None:
+        abort(404)
+    return order
 
 
 @app.route("/customers")
@@ -223,3 +430,189 @@ def customer_delete(customer_id):
 
     flash("Customer deleted.", "success")
     return redirect(url_for("customers_index"))
+
+
+@app.route("/orders")
+def orders_index():
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT o.id, o.due_date, o.status, o.fulfillment_method,
+                       c.name AS customer_name
+                FROM orders o
+                JOIN customers c ON c.id = o.customer_id
+                ORDER BY o.due_date, o.id
+                """
+            )
+            orders = cursor.fetchall()
+    finally:
+        connection.close()
+    return render_template("orders/index.html", orders=orders)
+
+
+@app.route("/orders/new", methods=["GET", "POST"])
+def order_new():
+    if request.method == "GET":
+        return render_template(
+            "orders/form.html",
+            title="New Draft order",
+            form_data={"fulfillment_method": "Pickup", "items": [{}]},
+            errors={},
+            customers=_order_customers(),
+        )
+
+    form_data = _order_form_data(request.form)
+    errors = _validate_order(form_data, creating=True)
+    customers = _order_customers()
+    if errors:
+        return (
+            render_template(
+                "orders/form.html",
+                title="New Draft order",
+                form_data=form_data,
+                errors=errors,
+                customers=customers,
+            ),
+            400,
+        )
+
+    order = _normalize_order(form_data)
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO orders
+                    (customer_id, due_date, status, fulfillment_method,
+                     delivery_address, notes)
+                VALUES (%s, %s, 'Draft', %s, %s, %s)
+                """,
+                (
+                    order["customer_id"],
+                    order["due_date"],
+                    order["fulfillment_method"],
+                    order["delivery_address"],
+                    order["notes"],
+                ),
+            )
+            order_id = cursor.lastrowid
+            _insert_banner_items(cursor, order_id, order["items"])
+        connection.commit()
+    finally:
+        connection.close()
+
+    flash("Draft order created.", "success")
+    return redirect(url_for("order_detail", order_id=order_id))
+
+
+@app.route("/orders/<int:order_id>")
+def order_detail(order_id):
+    order = _order_or_404(order_id)
+    return render_template("orders/detail.html", order=order)
+
+
+@app.route("/orders/<int:order_id>/edit", methods=["GET", "POST"])
+def order_edit(order_id):
+    order = _order_or_404(order_id)
+    if order["status"] != "Draft":
+        abort(403)
+
+    if request.method == "GET":
+        return render_template(
+            "orders/form.html",
+            title="Edit Draft order",
+            form_data={
+                "customer_id": str(order["customer_id"]),
+                "due_date": order["due_date"].isoformat(),
+                "fulfillment_method": order["fulfillment_method"],
+                "delivery_address": order["delivery_address"] or "",
+                "notes": order["notes"] or "",
+                "items": [
+                    {
+                        field: str(item[field] or "")
+                        for field in ORDER_ITEM_FIELDS
+                    }
+                    for item in order["items"]
+                ],
+            },
+            errors={},
+            customers=_order_customers(),
+        )
+
+    form_data = _order_form_data(request.form)
+    errors = _validate_order(form_data, creating=False)
+    customers = _order_customers()
+    if errors:
+        return (
+            render_template(
+                "orders/form.html",
+                title="Edit Draft order",
+                form_data=form_data,
+                errors=errors,
+                customers=customers,
+            ),
+            400,
+        )
+
+    updated_order = _normalize_order(form_data)
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE orders
+                SET customer_id = %s, due_date = %s, fulfillment_method = %s,
+                    delivery_address = %s, notes = %s
+                WHERE id = %s AND status = 'Draft'
+                """,
+                (
+                    updated_order["customer_id"],
+                    updated_order["due_date"],
+                    updated_order["fulfillment_method"],
+                    updated_order["delivery_address"],
+                    updated_order["notes"],
+                    order_id,
+                ),
+            )
+            if cursor.rowcount == 0:
+                cursor.execute(
+                    "SELECT id FROM orders WHERE id = %s AND status = 'Draft'",
+                    (order_id,),
+                )
+                if cursor.fetchone() is None:
+                    abort(403)
+            cursor.execute("DELETE FROM banner_items WHERE order_id = %s", (order_id,))
+            _insert_banner_items(cursor, order_id, updated_order["items"])
+        connection.commit()
+    finally:
+        connection.close()
+
+    flash("Draft order updated.", "success")
+    return redirect(url_for("order_detail", order_id=order_id))
+
+
+@app.route("/orders/<int:order_id>/delete", methods=["POST"])
+def order_delete(order_id):
+    order = _order_or_404(order_id)
+    if order["status"] != "Draft":
+        flash("Only Draft orders can be deleted.", "error")
+        return redirect(url_for("order_detail", order_id=order_id))
+
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM orders WHERE id = %s AND status = 'Draft'",
+                (order_id,),
+            )
+            if cursor.rowcount == 0:
+                flash("Only Draft orders can be deleted.", "error")
+                return redirect(url_for("order_detail", order_id=order_id))
+        connection.commit()
+    finally:
+        connection.close()
+
+    flash("Draft order deleted.", "success")
+    return redirect(url_for("orders_index"))

@@ -1,0 +1,111 @@
+{% extends "layouts/base.html" %}
+
+{% macro banner_item(index, item, item_errors) -%}
+<div class="banner-item border rounded p-3 mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="mb-0">Banner item <span data-item-number>{{ index|int + 1 }}</span></h4>
+        <button class="btn btn-outline-danger btn-sm remove-banner-item" type="button">Remove item</button>
+    </div>
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <label class="form-label" for="item-{{ index }}-width">Width</label>
+            <input class="form-control" id="item-{{ index }}-width" name="items[{{ index }}][width]" data-field="width" type="text" inputmode="decimal" value="{{ item.get('width', '') }}">
+            {% if item_errors.get('width') %}<p class="text-danger" role="alert">{{ item_errors.width }}</p>{% endif %}
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label" for="item-{{ index }}-height">Height</label>
+            <input class="form-control" id="item-{{ index }}-height" name="items[{{ index }}][height]" data-field="height" type="text" inputmode="decimal" value="{{ item.get('height', '') }}">
+            {% if item_errors.get('height') %}<p class="text-danger" role="alert">{{ item_errors.height }}</p>{% endif %}
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label" for="item-{{ index }}-unit">Unit <span aria-hidden="true">*</span></label>
+            <input class="form-control" id="item-{{ index }}-unit" name="items[{{ index }}][unit]" data-field="unit" type="text" value="{{ item.get('unit', '') }}" required>
+            {% if item_errors.get('unit') %}<p class="text-danger" role="alert">{{ item_errors.unit }}</p>{% endif %}
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label class="form-label" for="item-{{ index }}-material">Material <span aria-hidden="true">*</span></label>
+            <input class="form-control" id="item-{{ index }}-material" name="items[{{ index }}][material]" data-field="material" type="text" value="{{ item.get('material', '') }}" required>
+            {% if item_errors.get('material') %}<p class="text-danger" role="alert">{{ item_errors.material }}</p>{% endif %}
+        </div>
+        <div class="col-md-6 mb-3">
+            <label class="form-label" for="item-{{ index }}-quantity">Quantity</label>
+            <input class="form-control" id="item-{{ index }}-quantity" name="items[{{ index }}][quantity]" data-field="quantity" type="text" inputmode="decimal" value="{{ item.get('quantity', '') }}">
+            {% if item_errors.get('quantity') %}<p class="text-danger" role="alert">{{ item_errors.quantity }}</p>{% endif %}
+        </div>
+    </div>
+    <div class="mb-0">
+        <label class="form-label" for="item-{{ index }}-design-notes">Artwork/design notes or reference (optional)</label>
+        <textarea class="form-control" id="item-{{ index }}-design-notes" name="items[{{ index }}][design_notes]" data-field="design_notes" rows="2">{{ item.get('design_notes', '') }}</textarea>
+    </div>
+</div>
+{%- endmacro %}
+
+{% block title %}{{ title }}{% endblock title %}
+
+{% block javascripts %}
+<script defer src="{{ url_for('static', filename='js/order-form.js') }}"></script>
+{% endblock javascripts %}
+
+{% block content %}
+{% set banner_items = form_data.get('items') or [{}] %}
+{% set item_errors = errors.get('items', []) %}
+<div class="container">
+    <div class="bg-faded p-5 rounded">
+        <h2 class="mb-4">{{ title }}</h2>
+        {% if not customers %}
+        <p>You need a customer before creating an order. <a href="{{ url_for('customer_new') }}">Add a customer</a>.</p>
+        {% endif %}
+        <form method="post">
+            <div class="mb-3">
+                <label class="form-label" for="customer_id">Customer <span aria-hidden="true">*</span></label>
+                <select class="form-select" id="customer_id" name="customer_id" required>
+                    <option value="">Select a customer</option>
+                    {% for customer in customers %}
+                    <option value="{{ customer.id }}" {% if form_data.get('customer_id', '')|string == customer.id|string %}selected{% endif %}>{{ customer.name }} ({{ customer.instagram_handle }})</option>
+                    {% endfor %}
+                </select>
+                {% if errors.get('customer_id') %}<p class="text-danger" role="alert">{{ errors.customer_id }}</p>{% endif %}
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="due_date">Due date <span aria-hidden="true">*</span></label>
+                <input class="form-control" id="due_date" name="due_date" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" value="{{ form_data.get('due_date', '') }}" required>
+                {% if errors.get('due_date') %}<p class="text-danger" role="alert">{{ errors.due_date }}</p>{% endif %}
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="fulfillment_method">Fulfillment</label>
+                <select class="form-select" id="fulfillment_method" name="fulfillment_method">
+                    {% for method in ("Pickup", "Delivery") %}
+                    <option value="{{ method }}" {% if form_data.get('fulfillment_method', 'Pickup') == method %}selected{% endif %}>{{ method }}</option>
+                    {% endfor %}
+                </select>
+                {% if errors.get('fulfillment_method') %}<p class="text-danger" role="alert">{{ errors.fulfillment_method }}</p>{% endif %}
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="delivery_address">Delivery address</label>
+                <textarea class="form-control" id="delivery_address" name="delivery_address" rows="2">{{ form_data.get('delivery_address', '') }}</textarea>
+                {% if errors.get('delivery_address') %}<p class="text-danger" role="alert">{{ errors.delivery_address }}</p>{% endif %}
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="notes">Order notes (optional)</label>
+                <textarea class="form-control" id="notes" name="notes" rows="3">{{ form_data.get('notes', '') }}</textarea>
+            </div>
+
+            <h3>Banner items</h3>
+            {% if errors.get('item_list') %}<p class="text-danger" role="alert">{{ errors.item_list }}</p>{% endif %}
+            <div id="banner-items">
+                {% for item in banner_items %}
+                    {{ banner_item(loop.index0, item, item_errors[loop.index0] if loop.index0 < item_errors|length else {}) }}
+                {% endfor %}
+            </div>
+            <template id="banner-item-template">{{ banner_item("__index__", {}, {}) }}</template>
+            <button class="btn btn-outline-primary mb-4" id="add-banner-item" type="button">Add banner item</button>
+            <div>
+                <button class="btn btn-primary" type="submit">Save Draft order</button>
+                <a class="btn btn-secondary" href="{{ url_for('orders_index') }}">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock content %}
