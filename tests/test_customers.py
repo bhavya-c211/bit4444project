@@ -99,10 +99,16 @@ class CustomerHTTPTests(unittest.TestCase):
             follow_redirects=True,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Avery Signs", response.data)
-        self.assertIn(b"@averysigns", response.data)
-        self.assertIn(b"/customers", self.client.get("/customers").data)
+        customer_list = self.client.get("/customers").data
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Avery Signs" in response.data,
+                b"@averysigns" in response.data,
+                b"/customers" in customer_list,
+            ),
+            (200, True, True, True),
+        )
 
     def test_missing_instagram_handle_is_rejected_without_losing_form_values(self):
         response = self.client.post(
@@ -115,12 +121,17 @@ class CustomerHTTPTests(unittest.TestCase):
             },
         )
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(b"Instagram handle is required.", response.data)
-        self.assertIn(b'value="  Avery Signs  "', response.data)
-        self.assertIn(b'value=" "', response.data)
-        self.assertIn(b'value="555-0123"', response.data)
-        self.assertIn(b'value="avery@example.com"', response.data)
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Instagram handle is required." in response.data,
+                b'value="  Avery Signs  "' in response.data,
+                b'value=" "' in response.data,
+                b'value="555-0123"' in response.data,
+                b'value="avery@example.com"' in response.data,
+            ),
+            (400, True, True, True, True, True),
+        )
 
     def test_missing_customer_name_is_rejected_without_losing_instagram_handle(self):
         response = self.client.post(
@@ -133,9 +144,14 @@ class CustomerHTTPTests(unittest.TestCase):
             },
         )
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(b"Name is required.", response.data)
-        self.assertIn(b'value="@averysigns"', response.data)
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Name is required." in response.data,
+                b'value="@averysigns"' in response.data,
+            ),
+            (400, True, True),
+        )
 
     def test_customer_can_be_edited_and_viewed_with_updated_details(self):
         customer_id = self.create_customer(
@@ -154,14 +170,43 @@ class CustomerHTTPTests(unittest.TestCase):
             follow_redirects=True,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Avery Banner Studio", response.data)
-        self.assertIn(b"@averybanners", response.data)
-        self.assertIn(b"555-0199", response.data)
-        self.assertIn(b"hello@averybanners.example", response.data)
         customer_list = self.client.get("/customers").data
-        self.assertIn(b"Avery Banner Studio", customer_list)
-        self.assertNotIn(b"Edit Target Customer", customer_list)
+        self.assertEqual(
+            (
+                response.status_code,
+                all(
+                    value in response.data
+                    for value in (
+                        b"Avery Banner Studio",
+                        b"@averybanners",
+                        b"555-0199",
+                        b"hello@averybanners.example",
+                    )
+                ),
+                b"Avery Banner Studio" in customer_list,
+                b"Edit Target Customer" not in customer_list,
+            ),
+            (200, True, True, True),
+        )
+
+    def test_saving_unchanged_customer_details_succeeds(self):
+        customer_id = self.create_customer()
+
+        response = self.client.post(
+            f"/customers/{customer_id}/edit",
+            data={
+                "name": "Avery Signs",
+                "instagram_handle": "@averysigns",
+                "phone": "",
+                "email": "",
+            },
+            follow_redirects=True,
+        )
+
+        self.assertEqual(
+            (response.status_code, b"Customer updated." in response.data),
+            (200, True),
+        )
 
     def test_customer_without_orders_can_be_deleted(self):
         customer_id = self.create_customer(
@@ -174,11 +219,13 @@ class CustomerHTTPTests(unittest.TestCase):
             follow_redirects=True,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Customer deleted.", response.data)
-        self.assertNotIn(
-            b"Delete Target Customer",
-            self.client.get("/customers").data,
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Customer deleted." in response.data,
+                b"Delete Target Customer" in self.client.get("/customers").data,
+            ),
+            (200, True, False),
         )
 
     def test_customer_with_orders_cannot_be_deleted(self):
@@ -209,9 +256,14 @@ class CustomerHTTPTests(unittest.TestCase):
             follow_redirects=True,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Customers with orders cannot be deleted.", response.data)
-        self.assertIn(b"Retained Customer", response.data)
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Customers with orders cannot be deleted." in response.data,
+                b"Retained Customer" in response.data,
+            ),
+            (200, True, True),
+        )
 
 
 if __name__ == "__main__":

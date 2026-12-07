@@ -67,7 +67,7 @@ def _validate_customer(form_data):
     return errors
 
 
-def _save_customer(form_data):
+def _normalize_customer(form_data):
     return {
         "name": form_data["name"].strip(),
         "instagram_handle": form_data["instagram_handle"].strip(),
@@ -120,7 +120,7 @@ def customer_new():
             400,
         )
 
-    customer = _save_customer(form_data)
+    customer = _normalize_customer(form_data)
     connection = connect()
     try:
         with connection.cursor() as cursor:
@@ -175,7 +175,7 @@ def customer_edit(customer_id):
             400,
         )
 
-    updated_customer = _save_customer(form_data)
+    updated_customer = _normalize_customer(form_data)
     connection = connect()
     try:
         with connection.cursor() as cursor:
@@ -193,8 +193,6 @@ def customer_edit(customer_id):
                     customer_id,
                 ),
             )
-            if cursor.rowcount == 0:
-                abort(404)
         connection.commit()
     finally:
         connection.close()
