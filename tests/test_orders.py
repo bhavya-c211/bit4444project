@@ -204,6 +204,37 @@ class OrderHTTPTests(unittest.TestCase):
             (400, True, True, True, True, True, True, True, True, True, False),
         )
 
+    def test_unrepresentable_banner_item_values_are_rejected_and_retained(self):
+        customer_id = self.create_customer()
+        unit = "u" * 21
+        material = "m" * 256
+        data = self.valid_order_data(customer_id)
+        data.update(
+            {
+                "items[0][width]": "100000000",
+                "items[0][height]": "1.234",
+                "items[0][unit]": unit,
+                "items[0][material]": material,
+            }
+        )
+
+        response = self.client.post("/orders/new", data=data)
+
+        self.assertEqual(
+            (
+                response.status_code,
+                b"Width cannot exceed 99,999,999.99." in response.data,
+                b"Height cannot have more than 2 decimal places." in response.data,
+                b"Unit must be 20 characters or fewer." in response.data,
+                b"Material must be 255 characters or fewer." in response.data,
+                b'value="100000000"' in response.data,
+                b'value="1.234"' in response.data,
+                unit.encode() in response.data,
+                material.encode() in response.data,
+            ),
+            (400, True, True, True, True, True, True, True, True),
+        )
+
     def test_customer_and_due_date_are_required_and_past_due_date_is_rejected(self):
         customer_id = self.create_customer()
         data = self.valid_order_data(customer_id)

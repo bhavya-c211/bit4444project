@@ -84,6 +84,10 @@ ORDER_ITEM_FIELDS = (
     "quantity",
     "design_notes",
 )
+MAX_BANNER_ITEM_VALUE = Decimal("99999999.99")
+MAX_BANNER_ITEM_DECIMAL_PLACES = 2
+MAX_BANNER_ITEM_UNIT_LENGTH = 20
+MAX_BANNER_ITEM_MATERIAL_LENGTH = 255
 
 
 def _order_form_data(form):
@@ -189,10 +193,37 @@ def _validate_order(form_data, creating):
                 errors["items"][index][field] = (
                     f"{label} must be a number greater than 0."
                 )
+            elif number > MAX_BANNER_ITEM_VALUE:
+                errors["items"][index][field] = (
+                    f"{field.capitalize()} cannot exceed "
+                    f"{MAX_BANNER_ITEM_VALUE:,.2f}."
+                )
+            else:
+                number_parts = number.as_tuple()
+                extra_decimal_places = (
+                    -number_parts.exponent - MAX_BANNER_ITEM_DECIMAL_PLACES
+                )
+                if extra_decimal_places > 0 and (
+                    extra_decimal_places > len(number_parts.digits)
+                    or any(number_parts.digits[-extra_decimal_places:])
+                ):
+                    errors["items"][index][field] = (
+                        f"{field.capitalize()} cannot have more than "
+                        f"{MAX_BANNER_ITEM_DECIMAL_PLACES} decimal places."
+                    )
         if not item["unit"].strip():
             errors["items"][index]["unit"] = "Unit is required."
+        elif len(item["unit"].strip()) > MAX_BANNER_ITEM_UNIT_LENGTH:
+            errors["items"][index]["unit"] = (
+                f"Unit must be {MAX_BANNER_ITEM_UNIT_LENGTH} characters or fewer."
+            )
         if not item["material"].strip():
             errors["items"][index]["material"] = "Material is required."
+        elif len(item["material"].strip()) > MAX_BANNER_ITEM_MATERIAL_LENGTH:
+            errors["items"][index]["material"] = (
+                "Material must be "
+                f"{MAX_BANNER_ITEM_MATERIAL_LENGTH} characters or fewer."
+            )
 
     has_field_errors = any(
         value for field, value in errors.items() if field != "items"

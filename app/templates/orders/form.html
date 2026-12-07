@@ -19,14 +19,14 @@
         </div>
         <div class="col-md-4 mb-3">
             <label class="form-label" for="item-{{ index }}-unit">Unit <span aria-hidden="true">*</span></label>
-            <input class="form-control" id="item-{{ index }}-unit" name="items[{{ index }}][unit]" data-field="unit" type="text" value="{{ item.get('unit', '') }}" required>
+            <input class="form-control" id="item-{{ index }}-unit" name="items[{{ index }}][unit]" data-field="unit" type="text" maxlength="20" value="{{ item.get('unit', '') }}" required>
             {% if item_errors.get('unit') %}<p class="text-danger" role="alert">{{ item_errors.unit }}</p>{% endif %}
         </div>
     </div>
     <div class="row">
         <div class="col-md-6 mb-3">
             <label class="form-label" for="item-{{ index }}-material">Material <span aria-hidden="true">*</span></label>
-            <input class="form-control" id="item-{{ index }}-material" name="items[{{ index }}][material]" data-field="material" type="text" value="{{ item.get('material', '') }}" required>
+            <input class="form-control" id="item-{{ index }}-material" name="items[{{ index }}][material]" data-field="material" type="text" maxlength="255" value="{{ item.get('material', '') }}" required>
             {% if item_errors.get('material') %}<p class="text-danger" role="alert">{{ item_errors.material }}</p>{% endif %}
         </div>
         <div class="col-md-6 mb-3">
