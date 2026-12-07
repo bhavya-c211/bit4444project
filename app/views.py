@@ -88,6 +88,7 @@ MAX_BANNER_ITEM_VALUE = Decimal("99999999.99")
 MAX_BANNER_ITEM_DECIMAL_PLACES = 2
 MAX_BANNER_ITEM_UNIT_LENGTH = 20
 MAX_BANNER_ITEM_MATERIAL_LENGTH = 255
+MAX_TEXT_BYTES = 65535
 
 
 def _order_form_data(form):
@@ -178,6 +179,15 @@ def _validate_order(form_data, creating):
     ):
         errors["delivery_address"] = "Delivery address is required for Delivery."
 
+    for field, label in (
+        ("delivery_address", "Delivery address"),
+        ("notes", "Order notes"),
+    ):
+        if len(form_data[field].strip().encode("utf-8")) > MAX_TEXT_BYTES:
+            errors[field] = (
+                f"{label} cannot exceed {MAX_TEXT_BYTES:,} UTF-8 bytes."
+            )
+
     if not form_data["items"]:
         errors["item_list"] = "Add at least one banner item."
 
@@ -223,6 +233,10 @@ def _validate_order(form_data, creating):
             errors["items"][index]["material"] = (
                 "Material must be "
                 f"{MAX_BANNER_ITEM_MATERIAL_LENGTH} characters or fewer."
+            )
+        if len(item["design_notes"].strip().encode("utf-8")) > MAX_TEXT_BYTES:
+            errors["items"][index]["design_notes"] = (
+                f"Design notes cannot exceed {MAX_TEXT_BYTES:,} UTF-8 bytes."
             )
 
     has_field_errors = any(

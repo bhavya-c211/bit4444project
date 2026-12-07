@@ -204,17 +204,24 @@ class OrderHTTPTests(unittest.TestCase):
             (400, True, True, True, True, True, True, True, True, True, False),
         )
 
-    def test_unrepresentable_banner_item_values_are_rejected_and_retained(self):
+    def test_values_exceeding_database_limits_are_rejected_and_retained(self):
         customer_id = self.create_customer()
         unit = "u" * 21
         material = "m" * 256
+        delivery_address = "a" * 65536
+        order_notes = "n" * 65536
+        design_notes = "d" * 65536
         data = self.valid_order_data(customer_id)
         data.update(
             {
+                "fulfillment_method": "Delivery",
+                "delivery_address": delivery_address,
+                "notes": order_notes,
                 "items[0][width]": "100000000",
                 "items[0][height]": "1.234",
                 "items[0][unit]": unit,
                 "items[0][material]": material,
+                "items[0][design_notes]": design_notes,
             }
         )
 
@@ -227,12 +234,34 @@ class OrderHTTPTests(unittest.TestCase):
                 b"Height cannot have more than 2 decimal places." in response.data,
                 b"Unit must be 20 characters or fewer." in response.data,
                 b"Material must be 255 characters or fewer." in response.data,
+                b"Delivery address cannot exceed 65,535 UTF-8 bytes." in response.data,
+                b"Order notes cannot exceed 65,535 UTF-8 bytes." in response.data,
+                b"Design notes cannot exceed 65,535 UTF-8 bytes." in response.data,
                 b'value="100000000"' in response.data,
                 b'value="1.234"' in response.data,
                 unit.encode() in response.data,
                 material.encode() in response.data,
+                delivery_address.encode() in response.data,
+                order_notes.encode() in response.data,
+                design_notes.encode() in response.data,
             ),
-            (400, True, True, True, True, True, True, True, True),
+            (
+                400,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+                True,
+            ),
         )
 
     def test_customer_and_due_date_are_required_and_past_due_date_is_rejected(self):
