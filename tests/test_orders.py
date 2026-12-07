@@ -1,5 +1,7 @@
 import os
+import re
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 import pymysql
@@ -109,6 +111,13 @@ class OrderHTTPTests(unittest.TestCase):
 
     def confirm_order(self, order_id):
         response = self.client.post(f"/orders/{order_id}/confirm")
+        self.assertEqual(response.status_code, 302)
+
+    def set_confirmed_order_due_date(self, order_id, due_date):
+        response = self.client.post(
+            f"/orders/{order_id}/edit",
+            data={"due_date": due_date},
+        )
         self.assertEqual(response.status_code, 302)
 
     def set_order_item_status(self, order_id, status):
@@ -376,6 +385,89 @@ class OrderHTTPTests(unittest.TestCase):
         self.assertIn(b"Queued: 1", response.data)
         self.assertIn(b"In Production: 1", response.data)
         self.assertIn(b"Completed: 1", response.data)
+
+    def test_home_separates_overdue_orders_with_active_items(self):
+        customer_id = self.create_customer()
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+
+        queued_order_id = self.create_order(customer_id)
+        self.confirm_order(queued_order_id)
+        self.set_confirmed_order_due_date(queued_order_id, yesterday)
+        self.set_order_item_status(queued_order_id, None)
+
+        completed_order_id = self.create_order(customer_id)
+        self.confirm_order(completed_order_id)
+        self.set_confirmed_order_due_date(completed_order_id, yesterday)
+        self.set_order_item_status(completed_order_id, "Completed")
+
+        cancelled_order_id = self.create_order(customer_id)
+        self.confirm_order(cancelled_order_id)
+        self.set_confirmed_order_due_date(cancelled_order_id, yesterday)
+        self.set_order_item_status(cancelled_order_id, "Cancelled")
+
+        response = self.client.get("/")
+        overdue_section = response.data.split(
+            b'id="overdue-orders"',
+            1,
+        )[1].split(b'id="upcoming-orders"', 1)[0]
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            f'href="/orders/{queued_order_id}"'.encode(),
+            overdue_section,
+        )
+        for order_id in (completed_order_id, cancelled_order_id):
+            self.assertNotIn(f'href="/orders/{order_id}"'.encode(), overdue_section)
+        self.assertNotIn(b"Fresh Coffee", response.data)
+
+    def test_home_lists_due_today_and_next_nine_orders_in_due_date_order(self):
+        customer_id = self.create_customer()
+        today = date.today()
+        due_today_id = self.create_order(
+            customer_id,
+            due_date=today.isoformat(),
+        )
+        self.confirm_order(due_today_id)
+        expected_order_ids = [due_today_id]
+
+        for day_offset in range(1, 13):
+            order_id = self.create_order(
+                customer_id,
+                due_date=(today + timedelta(days=day_offset)).isoformat(),
+            )
+            self.confirm_order(order_id)
+            if day_offset <= 9:
+                expected_order_ids.append(order_id)
+
+        overdue_order_id = self.create_order(customer_id)
+        self.confirm_order(overdue_order_id)
+        self.set_confirmed_order_due_date(
+            overdue_order_id,
+            (today - timedelta(days=1)).isoformat(),
+        )
+        draft_order_id = self.create_order(
+            customer_id,
+            due_date=(today + timedelta(days=1)).isoformat(),
+        )
+
+        response = self.client.get("/")
+        upcoming_section = response.data.split(
+            b'id="upcoming-orders"',
+            1,
+        )[1]
+        listed_order_ids = [
+            int(order_id)
+            for order_id in re.findall(
+                rb'href="/orders/(\d+)"',
+                upcoming_section,
+            )
+        ]
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(listed_order_ids, expected_order_ids)
+        self.assertEqual(len(listed_order_ids), 10)
+        self.assertNotIn(overdue_order_id, listed_order_ids)
+        self.assertNotIn(draft_order_id, listed_order_ids)
 
     def test_owner_can_edit_a_draft_order_and_its_banner_items(self):
         customer_id = self.create_customer()

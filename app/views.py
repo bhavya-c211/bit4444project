@@ -18,7 +18,50 @@ from app.database import connect
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    today = date.today()
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT o.id, o.due_date, c.name AS customer_name
+                FROM orders o
+                JOIN customers c ON c.id = o.customer_id
+                WHERE o.status = 'Confirmed'
+                  AND o.due_date < %s
+                  AND EXISTS (
+                      SELECT 1
+                      FROM banner_items item
+                      WHERE item.order_id = o.id
+                        AND COALESCE(item.production_status, 'Queued')
+                            NOT IN ('Completed', 'Cancelled')
+                  )
+                ORDER BY o.due_date, o.id
+                """,
+                (today,),
+            )
+            overdue_orders = cursor.fetchall()
+            cursor.execute(
+                """
+                SELECT o.id, o.due_date, c.name AS customer_name
+                FROM orders o
+                JOIN customers c ON c.id = o.customer_id
+                WHERE o.status = 'Confirmed'
+                  AND o.due_date >= %s
+                ORDER BY o.due_date, o.id
+                LIMIT 10
+                """,
+                (today,),
+            )
+            upcoming_orders = cursor.fetchall()
+    finally:
+        connection.close()
+
+    return render_template(
+        "index.html",
+        overdue_orders=overdue_orders,
+        upcoming_orders=upcoming_orders,
+    )
 
 
 @app.route("/about")
