@@ -577,7 +577,18 @@ class OrderHTTPTests(unittest.TestCase):
         self.assertIn(b"In Production: 1", response.data)
         self.assertIn(b"Completed: 1", response.data)
 
-    def test_home_separates_overdue_orders_with_active_items(self):
+    def home_section_order_ids(self, response, section_id, next_section_id=None):
+        section = response.data.split(f'id="{section_id}"'.encode(), 1)[1]
+        if next_section_id:
+            section = section.split(f'id="{next_section_id}"'.encode(), 1)[0]
+        return [
+            int(order_id)
+            for order_id in re.findall(rb'href="/orders/(\d+)"', section)
+        ]
+
+    def test_home_keeps_past_due_open_orders_at_top_of_upcoming(self):
+        # The home page lists every order, so start from an empty database.
+        self.reset_test_schema()
         customer_id = self.create_customer()
         yesterday = (date.today() - timedelta(days=1)).isoformat()
 
@@ -586,49 +597,67 @@ class OrderHTTPTests(unittest.TestCase):
         self.set_confirmed_order_due_date(queued_order_id, yesterday)
         self.set_order_item_status(queued_order_id, None)
 
-        completed_order_id = self.create_order(customer_id)
-        self.confirm_order(completed_order_id)
-        self.set_confirmed_order_due_date(completed_order_id, yesterday)
-        self.set_order_item_status(completed_order_id, "Completed")
-
         cancelled_order_id = self.create_order(customer_id)
         self.confirm_order(cancelled_order_id)
         self.set_confirmed_order_due_date(cancelled_order_id, yesterday)
         self.set_order_item_status(cancelled_order_id, "Cancelled")
 
         response = self.client.get("/")
-        overdue_section = response.data.split(
-            b'id="overdue-orders"',
-            1,
-        )[1].split(b'id="upcoming-orders"', 1)[0]
+        upcoming_ids = self.home_section_order_ids(
+            response, "upcoming-orders", "completed-orders"
+        )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(
-            f'href="/orders/{queued_order_id}"'.encode(),
-            overdue_section,
-        )
-        for order_id in (completed_order_id, cancelled_order_id):
-            self.assertNotIn(f'href="/orders/{order_id}"'.encode(), overdue_section)
+        self.assertEqual(upcoming_ids[0], queued_order_id)
+        self.assertNotIn(cancelled_order_id, upcoming_ids)
+        self.assertIn(b"Overdue", response.data)
+        self.assertNotIn(b'id="overdue-orders"', response.data)
         self.assertNotIn(b"Fresh Coffee", response.data)
 
-    def test_home_lists_due_today_and_next_nine_orders_in_due_date_order(self):
+    def test_home_lists_last_six_completed_orders_most_recent_first(self):
+        # The home page lists every order, so start from an empty database.
+        self.reset_test_schema()
         customer_id = self.create_customer()
         today = date.today()
-        due_today_id = self.create_order(
-            customer_id,
-            due_date=today.isoformat(),
-        )
-        self.confirm_order(due_today_id)
-        expected_order_ids = [due_today_id]
 
-        for day_offset in range(1, 13):
-            order_id = self.create_order(
-                customer_id,
-                due_date=(today + timedelta(days=day_offset)).isoformat(),
-            )
+        completed_order_ids = []
+        for days_ago in range(8, 0, -1):
+            order_id = self.create_order(customer_id)
             self.confirm_order(order_id)
-            if day_offset <= 9:
-                expected_order_ids.append(order_id)
+            self.set_confirmed_order_due_date(
+                order_id,
+                (today - timedelta(days=days_ago)).isoformat(),
+            )
+            self.set_order_item_status(order_id, "Completed")
+            completed_order_ids.append(order_id)
+
+        partly_done_order_id = self.create_order_with_item_count(customer_id, 2)
+        self.confirm_order(partly_done_order_id)
+        self.set_order_item_statuses(partly_done_order_id, ["Completed", "Queued"])
+
+        all_cancelled_order_id = self.create_order(customer_id)
+        self.confirm_order(all_cancelled_order_id)
+        self.set_order_item_status(all_cancelled_order_id, "Cancelled")
+
+        response = self.client.get("/")
+        completed_ids = self.home_section_order_ids(response, "completed-orders")
+        upcoming_ids = self.home_section_order_ids(
+            response, "upcoming-orders", "completed-orders"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(completed_ids, list(reversed(completed_order_ids))[:6])
+        self.assertNotIn(partly_done_order_id, completed_ids)
+        self.assertIn(partly_done_order_id, upcoming_ids)
+        self.assertNotIn(all_cancelled_order_id, completed_ids)
+        for order_id in completed_order_ids:
+            self.assertNotIn(order_id, upcoming_ids)
+
+    def test_home_lists_ten_open_orders_in_due_date_order(self):
+        # The home page lists every order, so start from an empty database.
+        self.reset_test_schema()
+        customer_id = self.create_customer()
+        today = date.today()
 
         overdue_order_id = self.create_order(customer_id)
         self.confirm_order(overdue_order_id)
@@ -636,29 +665,37 @@ class OrderHTTPTests(unittest.TestCase):
             overdue_order_id,
             (today - timedelta(days=1)).isoformat(),
         )
+        due_today_id = self.create_order(
+            customer_id,
+            due_date=today.isoformat(),
+        )
+        self.confirm_order(due_today_id)
+        expected_order_ids = [overdue_order_id, due_today_id]
+
+        for day_offset in range(1, 13):
+            order_id = self.create_order(
+                customer_id,
+                due_date=(today + timedelta(days=day_offset)).isoformat(),
+            )
+            self.confirm_order(order_id)
+            if day_offset <= 8:
+                expected_order_ids.append(order_id)
+
         draft_order_id = self.create_order(
             customer_id,
             due_date=(today + timedelta(days=1)).isoformat(),
         )
 
         response = self.client.get("/")
-        upcoming_section = response.data.split(
-            b'id="upcoming-orders"',
-            1,
-        )[1]
-        listed_order_ids = [
-            int(order_id)
-            for order_id in re.findall(
-                rb'href="/orders/(\d+)"',
-                upcoming_section,
-            )
-        ]
+        listed_order_ids = self.home_section_order_ids(
+            response, "upcoming-orders", "completed-orders"
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(listed_order_ids, expected_order_ids)
         self.assertEqual(len(listed_order_ids), 10)
-        self.assertNotIn(overdue_order_id, listed_order_ids)
         self.assertNotIn(draft_order_id, listed_order_ids)
+        self.assertIn(b"Due today", response.data)
 
     def test_owner_can_edit_a_draft_order_and_its_banner_items(self):
         customer_id = self.create_customer()

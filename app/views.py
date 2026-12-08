@@ -22,32 +22,15 @@ def index():
     connection = connect()
     try:
         with connection.cursor() as cursor:
+            # Upcoming: confirmed orders that still have unfinished items, soonest
+            # first. A past-due order stays at the top (marked Overdue on the page)
+            # so it can't disappear from the home page.
             cursor.execute(
                 """
                 SELECT o.id, o.due_date, c.name AS customer_name
                 FROM orders o
                 JOIN customers c ON c.id = o.customer_id
                 WHERE o.status = 'Confirmed'
-                  AND o.due_date < %s
-                  AND EXISTS (
-                      SELECT 1
-                      FROM banner_items item
-                      WHERE item.order_id = o.id
-                        AND COALESCE(item.production_status, 'Queued')
-                            NOT IN ('Completed', 'Cancelled')
-                  )
-                ORDER BY o.due_date, o.id
-                """,
-                (today,),
-            )
-            overdue_orders = cursor.fetchall()
-            cursor.execute(
-                """
-                SELECT o.id, o.due_date, c.name AS customer_name
-                FROM orders o
-                JOIN customers c ON c.id = o.customer_id
-                WHERE o.status = 'Confirmed'
-                  AND o.due_date >= %s
                   AND EXISTS (
                       SELECT 1
                       FROM banner_items item
@@ -57,23 +40,46 @@ def index():
                   )
                 ORDER BY o.due_date, o.id
                 LIMIT 10
-                """,
-                (today,),
+                """
             )
             upcoming_orders = cursor.fetchall()
+
+            # Recently completed: the last 6 confirmed orders whose items are all
+            # finished, with at least one Completed (orders store no completion
+            # time, so the due date is used as "most recent").
+            cursor.execute(
+                """
+                SELECT o.id, o.due_date, c.name AS customer_name
+                FROM orders o
+                JOIN customers c ON c.id = o.customer_id
+                WHERE o.status = 'Confirmed'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM banner_items item
+                      WHERE item.order_id = o.id
+                        AND COALESCE(item.production_status, 'Queued')
+                            NOT IN ('Completed', 'Cancelled')
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM banner_items item
+                      WHERE item.order_id = o.id
+                        AND item.production_status = 'Completed'
+                  )
+                ORDER BY o.due_date DESC, o.id DESC
+                LIMIT 6
+                """
+            )
+            completed_orders = cursor.fetchall()
     finally:
         connection.close()
 
     return render_template(
         "index.html",
-        overdue_orders=overdue_orders,
+        today=today,
         upcoming_orders=upcoming_orders,
+        completed_orders=completed_orders,
     )
-
-
-@app.route("/about")
-def about():
-    return render_template("about.html")
 
 
 def _customer_or_404(customer_id):
