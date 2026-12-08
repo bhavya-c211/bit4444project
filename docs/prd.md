@@ -6,15 +6,15 @@ The banner-shop owner needs one place to manage custom banner orders, monitor th
 
 ## Solution
 
-Build a single-user web application for creating and managing custom banner orders. The home page will surface overdue work and the next 10 eligible future orders. A month calendar will organize active orders by their order-level due date and summarize each order's item-level production progress.
+Build a single-user web application for creating and managing custom banner orders. The home page will list upcoming orders (with any past-due order kept at the top and marked overdue) next to the most recently completed orders. A month calendar will organize active orders by their order-level due date and summarize each order's item-level production progress.
 
 The application will use Python Flask, MySQL, and PyMySQL. The first version will not include charts or artwork uploads. No login or account-management flow is needed.
 
 ## User Stories
 
 1. As the banner-shop owner, I want to open the application without a login flow, so that I can manage my own orders directly.
-2. As the banner-shop owner, I want a home page that separates overdue orders from upcoming orders, so that late work is immediately visible.
-3. As the banner-shop owner, I want the upcoming section to show the next 10 eligible orders due in the future, sorted soonest first, so that I can prioritize near-term work.
+2. As the banner-shop owner, I want a home page that shows my upcoming orders next to my recently completed orders, so that I can see what to work on and what I just finished.
+3. As the banner-shop owner, I want the upcoming section to show up to 10 confirmed orders that still have unfinished items, sorted soonest first, with a past-due order kept at the top and marked overdue, so that I can prioritize near-term work and late work never disappears.
 4. As the banner-shop owner, I want Draft orders excluded from the upcoming section, so that unconfirmed work does not appear alongside committed work.
 5. As the banner-shop owner, I want to create an order as a Draft, so that I can capture details before confirming the work.
 6. As the banner-shop owner, I want each order linked to a customer record, so that I can identify who requested the work and reach them.
@@ -53,6 +53,7 @@ The application will use Python Flask, MySQL, and PyMySQL. The first version wil
 39. As the banner-shop owner, I want to delete a customer who has no orders, so that I can remove unused customer records.
 40. As the banner-shop owner, I want customers with orders protected from deletion, so that order history retains its customer.
 41. As the banner-shop owner, I want invalid customer, order, and banner-item input rejected with a clear message while keeping what I typed in the form, so that I can correct errors without re-entering valid data.
+42. As the banner-shop owner, I want the home page to list my last 6 completed orders, so that I can quickly look up recently finished work.
 
 ## Implementation Decisions
 
@@ -65,7 +66,7 @@ The application will use Python Flask, MySQL, and PyMySQL. The first version wil
 - Cancelling an item does not affect other items. Cancelling an order cancels its remaining active items. Completed and cancelled history is retained; Draft orders may be deleted, but confirmed orders and cancelled items may not.
 - Use a date-only order due date. The calendar's month view displays orders by that date; due dates are edited through the order form, not by drag-and-drop.
 - The calendar shows active orders by default and offers a way to include completed/cancelled history. For mixed item statuses, show the order once with a compact count per status.
-- The home page separates overdue orders from the next 10 eligible orders due in the future, sorted by due date. Drafts are excluded from the upcoming list.
+- The home page shows two columns: Upcoming (up to 10 confirmed orders with unfinished items, sorted by due date, past-due orders first and marked overdue) and Recently Completed (the last 6 confirmed orders whose items are all Completed or Cancelled with at least one Completed, most recent due date first, because orders store no completion time). Drafts and cancelled orders are excluded from both.
 - Provide basic search by customer/order reference and filters by due-date range and status, including historical records.
 - Store dimensions as numeric width and height values with an explicit unit per item. Keep material free text. Do not store uploaded artwork files in the first version.
 - Reject invalid input with a clear message and preserve the values entered in the form. Require Customer name and Instagram handle; require a Customer and due date for each Order; reject a due date in the past when creating an Order; require banner width, height, and quantity to be numbers greater than 0; require unit and material for every banner item; and require a delivery address when the Order's fulfillment method is Delivery.
