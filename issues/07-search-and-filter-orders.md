@@ -1,5 +1,7 @@
 # Search and filter orders
 
+> **Status: Cut.** Not built in the first version. See [docs/prd-changelog.md](../docs/prd-changelog.md) and the PRD's Out of Scope section.
+
 **Type:** HITL
 
 **User stories:** #34–35
