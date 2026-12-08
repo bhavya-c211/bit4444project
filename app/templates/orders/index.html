@@ -1,43 +1,45 @@
 {% extends "layouts/base.html" %}
+{% from "macros.html" import order_status_badge %}
 
 {% block title %}Orders{% endblock title %}
 
 {% block content %}
-<div class="container">
-    <div class="bg-faded p-5 rounded">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <h2 class="mb-0">Orders</h2>
-            <div>
-                <a class="btn btn-outline-primary" href="{{ url_for('orders_calendar') }}">Calendar view</a>
-                <a class="btn btn-primary" href="{{ url_for('order_new') }}">Create Draft order</a>
-            </div>
-        </div>
-        {% if orders %}
-        <div class="table-responsive">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th scope="col">Customer</th>
-                        <th scope="col">Due date</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Fulfillment</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for order in orders %}
-                    <tr>
-                        <td><a href="{{ url_for('order_detail', order_id=order.id) }}">{{ order.customer_name }}</a></td>
-                        <td>{{ order.due_date.isoformat() }}</td>
-                        <td>{{ order.status }}</td>
-                        <td>{{ order.fulfillment_method }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <p>No orders yet.</p>
-        {% endif %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <h1 class="h3 mb-0">Orders</h1>
+    <div>
+        <a class="btn btn-outline-primary" href="{{ url_for('orders_calendar') }}"><i class="bi bi-calendar3 me-1"></i>Calendar view</a>
+        <a class="btn btn-primary" href="{{ url_for('order_new') }}"><i class="bi bi-plus-lg me-1"></i>Create Draft order</a>
     </div>
+</div>
+
+<div class="card shadow-sm">
+    {% if orders %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Due date</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Fulfillment</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in orders %}
+                <tr>
+                    <td class="text-body-secondary">{{ order.id }}</td>
+                    <td><a class="fw-semibold text-decoration-none" href="{{ url_for('order_detail', order_id=order.id) }}">{{ order.customer_name }}</a></td>
+                    <td>{{ order.due_date.isoformat() }}</td>
+                    <td>{{ order_status_badge(order.status) }}</td>
+                    <td>{{ order.fulfillment_method }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="card-body text-body-secondary">No orders yet.</div>
+    {% endif %}
 </div>
 {% endblock content %}

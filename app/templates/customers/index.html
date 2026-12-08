@@ -3,38 +3,37 @@
 {% block title %}Customers{% endblock title %}
 
 {% block content %}
-<div class="container">
-    <div class="bg-faded p-5 rounded">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <h2 class="mb-0">Customers</h2>
-            <a class="btn btn-primary" href="{{ url_for('customer_new') }}">Add customer</a>
-        </div>
-        {% if customers %}
-        <div class="table-responsive">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th scope="col">Name</th>
-                        <th scope="col">Instagram</th>
-                        <th scope="col">Phone</th>
-                        <th scope="col">Email</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for customer in customers %}
-                    <tr>
-                        <td><a href="{{ url_for('customer_detail', customer_id=customer.id) }}">{{ customer.name }}</a></td>
-                        <td>{{ customer.instagram_handle }}</td>
-                        <td>{{ customer.phone or "—" }}</td>
-                        <td>{{ customer.email or "—" }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <p>No customers yet. Add a customer to get started.</p>
-        {% endif %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <h1 class="h3 mb-0">Customers</h1>
+    <a class="btn btn-primary" href="{{ url_for('customer_new') }}"><i class="bi bi-person-plus me-1"></i>Add customer</a>
+</div>
+
+<div class="card shadow-sm">
+    {% if customers %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Instagram</th>
+                    <th scope="col">Phone</th>
+                    <th scope="col">Email</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for customer in customers %}
+                <tr>
+                    <td><a class="fw-semibold text-decoration-none" href="{{ url_for('customer_detail', customer_id=customer.id) }}">{{ customer.name }}</a></td>
+                    <td>{{ customer.instagram_handle }}</td>
+                    <td>{{ customer.phone or "—" }}</td>
+                    <td>{{ customer.email or "—" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
+    {% else %}
+    <div class="card-body text-body-secondary">No customers yet. Add a customer to get started.</div>
+    {% endif %}
 </div>
 {% endblock content %}

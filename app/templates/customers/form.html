@@ -3,30 +3,41 @@
 {% block title %}{{ title }}{% endblock title %}
 
 {% block content %}
-<div class="container">
-    <div class="bg-faded p-5 rounded">
-        <h2 class="mb-4">{{ title }}</h2>
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('customers_index') }}">Customers</a></li>
+        <li class="breadcrumb-item active" aria-current="page">{{ title }}</li>
+    </ol>
+</nav>
+
+<div class="card shadow-sm" style="max-width: 40rem;">
+    <div class="card-body">
+        <h1 class="h4 card-title mb-4">{{ title }}</h1>
         <form method="post">
             <div class="mb-3">
-                <label class="form-label" for="name">Name <span aria-hidden="true">*</span></label>
-                <input class="form-control" id="name" name="name" type="text" value="{{ form_data.get('name', '') }}" required>
-                {% if errors.get('name') %}<p class="text-danger" role="alert">{{ errors.name }}</p>{% endif %}
+                <label class="form-label" for="name">Name <span class="text-danger" aria-hidden="true">*</span></label>
+                <input class="form-control {% if errors.get('name') %}is-invalid{% endif %}" id="name" name="name" type="text" value="{{ form_data.get('name', '') }}" required>
+                {% if errors.get('name') %}<div class="invalid-feedback" role="alert">{{ errors.name }}</div>{% endif %}
             </div>
             <div class="mb-3">
-                <label class="form-label" for="instagram_handle">Instagram handle <span aria-hidden="true">*</span></label>
-                <input class="form-control" id="instagram_handle" name="instagram_handle" type="text" value="{{ form_data.get('instagram_handle', '') }}" required>
-                {% if errors.get('instagram_handle') %}<p class="text-danger" role="alert">{{ errors.instagram_handle }}</p>{% endif %}
+                <label class="form-label" for="instagram_handle">Instagram handle <span class="text-danger" aria-hidden="true">*</span></label>
+                <input class="form-control {% if errors.get('instagram_handle') %}is-invalid{% endif %}" id="instagram_handle" name="instagram_handle" type="text" value="{{ form_data.get('instagram_handle', '') }}" required>
+                {% if errors.get('instagram_handle') %}<div class="invalid-feedback" role="alert">{{ errors.instagram_handle }}</div>{% endif %}
             </div>
             <div class="mb-3">
-                <label class="form-label" for="phone">Phone (optional)</label>
-                <input class="form-control" id="phone" name="phone" type="tel" value="{{ form_data.get('phone') or '' }}">
+                <label class="form-label" for="phone">Phone <span class="text-body-secondary small">(optional)</span></label>
+                <input class="form-control {% if errors.get('phone') %}is-invalid{% endif %}" id="phone" name="phone" type="tel" value="{{ form_data.get('phone') or '' }}">
+                {% if errors.get('phone') %}<div class="invalid-feedback" role="alert">{{ errors.phone }}</div>{% endif %}
             </div>
-            <div class="mb-3">
-                <label class="form-label" for="email">Email (optional)</label>
-                <input class="form-control" id="email" name="email" type="text" value="{{ form_data.get('email') or '' }}">
+            <div class="mb-4">
+                <label class="form-label" for="email">Email <span class="text-body-secondary small">(optional)</span></label>
+                <input class="form-control {% if errors.get('email') %}is-invalid{% endif %}" id="email" name="email" type="text" value="{{ form_data.get('email') or '' }}">
+                {% if errors.get('email') %}<div class="invalid-feedback" role="alert">{{ errors.email }}</div>{% endif %}
             </div>
-            <button class="btn btn-primary" type="submit">Save customer</button>
-            <a class="btn btn-secondary" href="{{ url_for('customers_index') }}">Cancel</a>
+            <div class="d-flex gap-2">
+                <button class="btn btn-primary" type="submit">Save customer</button>
+                <a class="btn btn-outline-secondary" href="{{ url_for('customers_index') }}">Cancel</a>
+            </div>
         </form>
     </div>
 </div>

@@ -1,39 +1,60 @@
 {% extends "layouts/base.html" %}
 
-{% block title %}Custom Banner Orders{% endblock title %}
+{% block title %}Home{% endblock title %}
 
 {% block content %}
-<div class="container">
-    <section id="overdue-orders" class="bg-faded p-5 rounded mb-4">
-        <h2 class="mb-4">Overdue Orders</h2>
-        {% if overdue_orders %}
-        <div class="list-group">
-            {% for order in overdue_orders %}
-            <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" href="{{ url_for('order_detail', order_id=order.id) }}">
-                <span>Order #{{ order.id }} — {{ order.customer_name }}</span>
-                <span>Due {{ order.due_date.strftime("%Y-%m-%d") }}</span>
-            </a>
-            {% endfor %}
-        </div>
-        {% else %}
-        <p class="mb-0">No overdue orders.</p>
-        {% endif %}
-    </section>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <h1 class="h3 mb-0">Dashboard</h1>
+    <div>
+        <a class="btn btn-outline-primary" href="{{ url_for('orders_calendar') }}"><i class="bi bi-calendar3 me-1"></i>Calendar</a>
+        <a class="btn btn-primary" href="{{ url_for('order_new') }}"><i class="bi bi-plus-lg me-1"></i>New order</a>
+    </div>
+</div>
 
-    <section id="upcoming-orders" class="bg-faded p-5 rounded">
-        <h2 class="mb-4">Upcoming Orders</h2>
-        {% if upcoming_orders %}
-        <div class="list-group">
-            {% for order in upcoming_orders %}
-            <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" href="{{ url_for('order_detail', order_id=order.id) }}">
-                <span>Order #{{ order.id }} — {{ order.customer_name }}</span>
-                <span>Due {{ order.due_date.strftime("%Y-%m-%d") }}</span>
-            </a>
-            {% endfor %}
-        </div>
-        {% else %}
-        <p class="mb-0">No upcoming orders.</p>
-        {% endif %}
-    </section>
+<div class="row g-4">
+    <div class="col-lg-6">
+        <section id="upcoming-orders" class="card h-100 border-orange shadow-sm">
+            <div class="card-header bg-orange-subtle d-flex justify-content-between align-items-center">
+                <h2 class="h5 mb-0"><i class="bi bi-clock me-1"></i>Upcoming Orders</h2>
+                <span class="badge text-bg-orange">{{ upcoming_orders|length }}</span>
+            </div>
+            {% if upcoming_orders %}
+            <div class="list-group list-group-flush">
+                {% for order in upcoming_orders %}
+                <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" href="{{ url_for('order_detail', order_id=order.id) }}">
+                    <span><span class="text-body-secondary">#{{ order.id }}</span> {{ order.customer_name }}</span>
+                    <span>
+                        {% if order.due_date < today %}<span class="badge text-bg-berry me-1">Overdue</span>
+                        {% elif order.due_date == today %}<span class="badge text-bg-berry me-1">Due today</span>{% endif %}
+                        <span class="badge text-bg-orange">Due {{ order.due_date.strftime("%a, %b %d") }}</span>
+                    </span>
+                </a>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-body-secondary mb-0 p-3">No upcoming orders.</p>
+            {% endif %}
+        </section>
+    </div>
+    <div class="col-lg-6">
+        <section id="completed-orders" class="card h-100 shadow-sm">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h2 class="h5 mb-0"><i class="bi bi-check2-circle me-1"></i>Recently Completed</h2>
+                <span class="badge text-bg-berry">{{ completed_orders|length }}</span>
+            </div>
+            {% if completed_orders %}
+            <div class="list-group list-group-flush">
+                {% for order in completed_orders %}
+                <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" href="{{ url_for('order_detail', order_id=order.id) }}">
+                    <span><span class="text-body-secondary">#{{ order.id }}</span> {{ order.customer_name }}</span>
+                    <span class="badge text-bg-lemon">Due {{ order.due_date.strftime("%a, %b %d") }}</span>
+                </a>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-body-secondary mb-0 p-3">No completed orders yet.</p>
+            {% endif %}
+        </section>
+    </div>
 </div>
 {% endblock content %}

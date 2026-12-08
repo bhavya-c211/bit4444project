@@ -1,0 +1,17 @@
+{# Colored badges for order and banner item statuses (palette colors live in static/css/app.css) #}
+
+{% macro order_status_badge(status) -%}
+{% set colors = {"Draft": "secondary", "Confirmed": "berry", "Cancelled": "dark"} %}
+<span class="badge text-bg-{{ colors.get(status, 'secondary') }}">{{ status }}</span>
+{%- endmacro %}
+
+{% macro item_status_badge(status, count=none) -%}
+{% set colors = {
+    "Queued": "lilac",
+    "In Production": "orange",
+    "Ready for Pickup/Delivery": "lemon",
+    "Completed": "berry",
+    "Cancelled": "dark",
+} %}
+<span class="badge text-bg-{{ colors.get(status, 'light') }}">{{ status or "Not queued" }}{% if count is not none %}: {{ count }}{% endif %}</span>
+{%- endmacro %}

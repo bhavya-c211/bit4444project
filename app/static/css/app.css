@@ -1,0 +1,113 @@
+/* Small additions on top of Bootstrap 5.3 */
+
+/* ---------------------------------------------------------------
+   Color palette
+   Lemons #E9CB6D, Oranges #D38646, Lilac #C19DBC, Berry #6E1E3A,
+   on a cream background. Berry replaces Bootstrap's blue "primary".
+   --------------------------------------------------------------- */
+:root {
+    --palette-lemon: #e9cb6d;
+    --palette-orange: #d38646;
+    --palette-lilac: #c19dbc;
+    --palette-berry: #6e1e3a;
+    --palette-berry-dark: #561730;
+    --palette-cream: #fdf8e6;
+
+    --bs-primary: var(--palette-berry);
+    --bs-primary-rgb: 110, 30, 58;
+    --bs-primary-bg-subtle: #f1e2e7;
+    --bs-primary-border-subtle: #d9b4c1;
+    --bs-primary-text-emphasis: var(--palette-berry-dark);
+
+    --bs-link-color: var(--palette-berry);
+    --bs-link-color-rgb: 110, 30, 58;
+    --bs-link-hover-color: var(--palette-berry-dark);
+    --bs-link-hover-color-rgb: 86, 23, 48;
+
+    /* Page background (body uses Bootstrap's bg-body-tertiary) */
+    --bs-tertiary-bg: var(--palette-cream);
+    --bs-tertiary-bg-rgb: 253, 248, 230;
+
+    --bs-focus-ring-color: rgba(110, 30, 58, 0.25);
+}
+
+/* Bootstrap sets button colors when it is built, so they are overridden here */
+.btn-primary {
+    --bs-btn-bg: var(--palette-berry);
+    --bs-btn-border-color: var(--palette-berry);
+    --bs-btn-hover-bg: var(--palette-berry-dark);
+    --bs-btn-hover-border-color: var(--palette-berry-dark);
+    --bs-btn-active-bg: var(--palette-berry-dark);
+    --bs-btn-active-border-color: var(--palette-berry-dark);
+    --bs-btn-disabled-bg: var(--palette-berry);
+    --bs-btn-disabled-border-color: var(--palette-berry);
+}
+
+.btn-outline-primary {
+    --bs-btn-color: var(--palette-berry);
+    --bs-btn-border-color: var(--palette-berry);
+    --bs-btn-hover-bg: var(--palette-berry);
+    --bs-btn-hover-border-color: var(--palette-berry);
+    --bs-btn-active-bg: var(--palette-berry-dark);
+    --bs-btn-active-border-color: var(--palette-berry-dark);
+}
+
+.btn-success {
+    --bs-btn-color: var(--palette-berry);
+    --bs-btn-bg: var(--palette-lemon);
+    --bs-btn-border-color: var(--palette-lemon);
+    --bs-btn-hover-color: var(--palette-berry);
+    --bs-btn-hover-bg: #e2be4f;
+    --bs-btn-hover-border-color: #e2be4f;
+    --bs-btn-active-color: var(--palette-berry);
+    --bs-btn-active-bg: #e2be4f;
+    --bs-btn-active-border-color: #e2be4f;
+}
+
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus {
+    border-color: var(--palette-lilac);
+    box-shadow: 0 0 0 0.25rem rgba(110, 30, 58, 0.2);
+}
+
+.form-check-input:checked {
+    background-color: var(--palette-berry);
+    border-color: var(--palette-berry);
+}
+
+/* Palette badges and backgrounds (berry text keeps them readable) */
+.text-bg-lemon { color: var(--palette-berry) !important; background-color: var(--palette-lemon) !important; }
+.text-bg-orange { color: var(--palette-berry-dark) !important; background-color: var(--palette-orange) !important; }
+.text-bg-lilac { color: var(--palette-berry) !important; background-color: var(--palette-lilac) !important; }
+.text-bg-berry { color: #fff !important; background-color: var(--palette-berry) !important; }
+.bg-orange-subtle { background-color: #f6e1cf !important; }
+.border-orange { border-color: var(--palette-orange) !important; }
+
+/* Calendar month grid */
+.calendar-table {
+    table-layout: fixed;
+}
+
+.calendar-table td {
+    height: 7.5rem;
+    vertical-align: top;
+    padding: 0.4rem;
+}
+
+.calendar-table .other-month {
+    background-color: var(--palette-cream);
+    color: var(--bs-secondary-color);
+}
+
+.calendar-order {
+    display: block;
+    font-size: 0.8rem;
+    text-decoration: none;
+    border-left: 3px solid var(--palette-berry);
+}
+
+/* Keep long dimension/material text from stretching item tables */
+.text-wrap-anywhere {
+    overflow-wrap: anywhere;
+}

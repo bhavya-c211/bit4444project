@@ -1,58 +1,56 @@
 {% extends "layouts/base.html" %}
+{% from "macros.html" import item_status_badge %}
 
-{% block title %}Order calendar{% endblock title %}
+{% block title %}Calendar{% endblock title %}
 
 {% block content %}
-<div class="container">
-    <div class="bg-faded p-5 rounded">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <a class="btn btn-outline-primary" href="{{ url_for('orders_calendar', month=previous_month.strftime('%Y-%m'), include_history='1' if include_history else None) }}">Previous month</a>
-            <h2 class="mb-0">{{ month_label }}</h2>
-            <a class="btn btn-outline-primary" href="{{ url_for('orders_calendar', month=next_month.strftime('%Y-%m'), include_history='1' if include_history else None) }}">Next month</a>
-        </div>
-        <form class="mb-3" method="get" action="{{ url_for('orders_calendar') }}">
-            <input type="hidden" name="month" value="{{ month_start.strftime('%Y-%m') }}">
-            <label class="form-check-label">
-                <input class="form-check-input" type="checkbox" name="include_history" value="1" {% if include_history %}checked{% endif %}>
-                Include completed and cancelled history
-            </label>
-            <button class="btn btn-sm btn-outline-primary ms-2" type="submit">Apply filter</button>
-        </form>
-        <div class="table-responsive">
-            <table class="table table-bordered">
-                <thead>
-                    <tr>
-                        {% for weekday in weekday_names %}
-                        <th scope="col">{{ weekday }}</th>
-                        {% endfor %}
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for week in weeks %}
-                    <tr>
-                        {% for day in week %}
-                        <td class="{{ 'text-muted' if day.month != month_start.month else '' }}">
-                            <strong>{{ day.day }}</strong>
-                            {% for order in orders_by_date.get(day, []) %}
-                            <article class="border rounded p-2 mt-2">
-                                <a href="{{ url_for('order_detail', order_id=order.id) }}">
-                                    {{ order.customer_name }} (#{{ order.id }})
-                                </a>
-                                <div class="mt-1">
-                                    {% for status, count in order.status_counts %}
-                                    <span class="badge text-bg-secondary">{{ status }}: {{ count }}</span>
-                                    {% endfor %}
-                                </div>
-                            </article>
-                            {% endfor %}
-                        </td>
-                        {% endfor %}
-                    </tr>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <a class="btn btn-outline-primary" href="{{ url_for('orders_calendar', month=previous_month.strftime('%Y-%m'), include_history='1' if include_history else None) }}"><i class="bi bi-chevron-left"></i> Previous month</a>
+    <h1 class="h3 mb-0">{{ month_label }}</h1>
+    <a class="btn btn-outline-primary" href="{{ url_for('orders_calendar', month=next_month.strftime('%Y-%m'), include_history='1' if include_history else None) }}">Next month <i class="bi bi-chevron-right"></i></a>
+</div>
+
+<form class="d-flex align-items-center gap-2 mb-3" method="get" action="{{ url_for('orders_calendar') }}">
+    <input type="hidden" name="month" value="{{ month_start.strftime('%Y-%m') }}">
+    <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" id="include_history" name="include_history" value="1" {% if include_history %}checked{% endif %} onchange="this.form.submit()">
+        <label class="form-check-label" for="include_history">Include completed and cancelled history</label>
+    </div>
+    <noscript><button class="btn btn-sm btn-outline-primary" type="submit">Apply filter</button></noscript>
+</form>
+
+<div class="card shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-bordered calendar-table mb-0">
+            <thead class="table-light">
+                <tr>
+                    {% for weekday in weekday_names %}
+                    <th scope="col" class="text-center small">{{ weekday }}</th>
                     {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <a class="btn btn-secondary" href="{{ url_for('orders_index') }}">Back to orders</a>
+                </tr>
+            </thead>
+            <tbody>
+                {% for week in weeks %}
+                <tr>
+                    {% for day in week %}
+                    <td class="{{ 'other-month' if day.month != month_start.month else '' }}">
+                        <div class="small fw-semibold mb-1">{{ day.day }}</div>
+                        {% for order in orders_by_date.get(day, []) %}
+                        <a class="calendar-order card card-body p-2 mb-1 shadow-sm" href="{{ url_for('order_detail', order_id=order.id) }}">
+                            <span class="fw-semibold">{{ order.customer_name }} <span class="text-body-secondary">#{{ order.id }}</span></span>
+                            <span class="d-flex flex-wrap gap-1 mt-1">
+                                {% for status, count in order.status_counts %}
+                                {{ item_status_badge(status, count) }}
+                                {% endfor %}
+                            </span>
+                        </a>
+                        {% endfor %}
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 {% endblock content %}

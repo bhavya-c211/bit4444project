@@ -1,80 +1,99 @@
 {% extends "layouts/base.html" %}
+{% from "macros.html" import order_status_badge, item_status_badge %}
 
-{% block title %}Order details{% endblock title %}
+{% block title %}Order #{{ order.id }}{% endblock title %}
 
 {% block content %}
-<div class="container">
-    <div class="bg-faded p-5 rounded">
-        <div class="d-flex justify-content-between align-items-start mb-4">
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('orders_index') }}">Orders</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Order #{{ order.id }}</li>
+    </ol>
+</nav>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
             <div>
-                <h2>Order for {{ order.customer_name }}</h2>
-                <p class="mb-1">Status: {{ order.status }}</p>
-                <p class="mb-1">Created: {{ order.created_at.strftime("%Y-%m-%d") }}</p>
-                <p class="mb-1">Due: {{ order.due_date.isoformat() }}</p>
-                <p class="mb-1">Fulfillment: {{ order.fulfillment_method }}</p>
-                {% if order.fulfillment_method == "Delivery" %}
-                <p class="mb-1">Delivery address: {{ order.delivery_address }}</p>
-                {% endif %}
-                {% if order.notes %}<p class="mt-3">Notes: {{ order.notes }}</p>{% endif %}
+                <h1 class="h4 mb-1">Order for {{ order.customer_name }} {{ order_status_badge(order.status) }}</h1>
+                <p class="text-body-secondary mb-3">Status: {{ order.status }} &middot; Due: {{ order.due_date.isoformat() }}</p>
+                <dl class="row mb-0 small">
+                    <dt class="col-5 col-sm-4">Created</dt>
+                    <dd class="col-7 col-sm-8 mb-1">{{ order.created_at.strftime("%Y-%m-%d") }}</dd>
+                    <dt class="col-5 col-sm-4">Fulfillment</dt>
+                    <dd class="col-7 col-sm-8 mb-1">{{ order.fulfillment_method }}</dd>
+                    {% if order.fulfillment_method == "Delivery" %}
+                    <dt class="col-5 col-sm-4">Delivery address</dt>
+                    <dd class="col-7 col-sm-8 mb-1">{{ order.delivery_address }}</dd>
+                    {% endif %}
+                    {% if order.notes %}
+                    <dt class="col-5 col-sm-4">Notes</dt>
+                    <dd class="col-7 col-sm-8 mb-1">{{ order.notes }}</dd>
+                    {% endif %}
+                </dl>
             </div>
             {% if order.status == "Draft" %}
-            <div>
-                <a class="btn btn-primary" href="{{ url_for('order_edit', order_id=order.id) }}">Edit Draft</a>
-                <form class="d-inline" method="post" action="{{ url_for('order_confirm', order_id=order.id) }}">
-                    <button class="btn btn-success" type="submit">Confirm order</button>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-primary" href="{{ url_for('order_edit', order_id=order.id) }}"><i class="bi bi-pencil me-1"></i>Edit Draft</a>
+                <form method="post" action="{{ url_for('order_confirm', order_id=order.id) }}">
+                    <button class="btn btn-success" type="submit"><i class="bi bi-check2-circle me-1"></i>Confirm order</button>
                 </form>
-                <form class="d-inline" method="post" action="{{ url_for('order_delete', order_id=order.id) }}">
-                    <button class="btn btn-danger" type="submit">Delete Draft</button>
+                <form method="post" action="{{ url_for('order_delete', order_id=order.id) }}" onsubmit="return confirm('Delete this Draft order?');">
+                    <button class="btn btn-outline-danger" type="submit"><i class="bi bi-trash me-1"></i>Delete Draft</button>
                 </form>
             </div>
             {% elif order.status == "Confirmed" %}
-            <div>
-                <a class="btn btn-outline-primary" href="{{ url_for('order_edit', order_id=order.id) }}">Change due date</a>
-                <form class="d-inline" method="post" action="{{ url_for('order_cancel', order_id=order.id) }}" onsubmit="return confirm('Cancel this order? All items not yet completed will be cancelled.');">
-                    <button class="btn btn-danger" type="submit">Cancel order</button>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-primary" href="{{ url_for('order_edit', order_id=order.id) }}"><i class="bi bi-calendar-event me-1"></i>Change due date</a>
+                <form method="post" action="{{ url_for('order_cancel', order_id=order.id) }}" onsubmit="return confirm('Cancel this order? All items not yet completed will be cancelled.');">
+                    <button class="btn btn-outline-danger" type="submit"><i class="bi bi-x-circle me-1"></i>Cancel order</button>
                 </form>
             </div>
             {% endif %}
         </div>
-        <h3>Banner items</h3>
-        <div class="table-responsive">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th scope="col">Dimensions</th>
-                        <th scope="col">Material</th>
-                        <th scope="col">Quantity</th>
-                        <th scope="col">Production status</th>
-                        <th scope="col">Design notes</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in order["items"] %}
-                    <tr>
-                        <td>{{ item.width }} × {{ item.height }} {{ item.unit }}</td>
-                        <td>{{ item.material }}</td>
-                        <td>{{ item.quantity }}</td>
-                        <td>
-                            {% if order.status == "Confirmed" %}
-                            <form method="post" action="{{ url_for('order_item_status_update', order_id=order.id, item_id=item.id) }}">
-                                <select class="form-select form-select-sm mb-2" id="item-{{ item.id }}-production-status" name="production_status" aria-label="Production status for banner item {{ item.id }}">
-                                    {% for status in production_statuses %}
-                                    <option value="{{ status }}" {% if (item.production_status or "Queued") == status %}selected{% endif %}>{{ status }}</option>
-                                    {% endfor %}
-                                </select>
-                                <button class="btn btn-sm btn-primary" type="submit">Update</button>
-                            </form>
-                            {% else %}
-                            {{ item.production_status or "Not queued" }}
-                            {% endif %}
-                        </td>
-                        <td>{{ item.design_notes or "—" }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <a class="btn btn-secondary" href="{{ url_for('orders_index') }}">Back to orders</a>
     </div>
 </div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header"><h2 class="h5 mb-0">Banner items</h2></div>
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">Dimensions</th>
+                    <th scope="col">Material</th>
+                    <th scope="col">Quantity</th>
+                    <th scope="col">Production status</th>
+                    <th scope="col">Design notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in order["items"] %}
+                <tr>
+                    <td class="text-nowrap">{{ item.width }} × {{ item.height }} {{ item.unit }}</td>
+                    <td class="text-wrap-anywhere">{{ item.material }}</td>
+                    <td>{{ item.quantity }}</td>
+                    <td>
+                        {% if order.status == "Confirmed" %}
+                        <form class="d-flex gap-2" method="post" action="{{ url_for('order_item_status_update', order_id=order.id, item_id=item.id) }}">
+                            <select class="form-select form-select-sm" id="item-{{ item.id }}-production-status" name="production_status" aria-label="Production status for banner item {{ item.id }}">
+                                {% for status in production_statuses %}
+                                <option value="{{ status }}" {% if (item.production_status or "Queued") == status %}selected{% endif %}>{{ status }}</option>
+                                {% endfor %}
+                            </select>
+                            <button class="btn btn-sm btn-primary" type="submit">Update</button>
+                        </form>
+                        {% else %}
+                        {{ item_status_badge(item.production_status) }}
+                        {% endif %}
+                    </td>
+                    <td class="text-wrap-anywhere">{{ item.design_notes or "—" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<a class="btn btn-outline-secondary" href="{{ url_for('orders_index') }}">Back to orders</a>
 {% endblock content %}
